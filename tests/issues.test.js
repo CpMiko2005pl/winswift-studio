@@ -9,7 +9,7 @@ function renderer() {
   const events = new Map();
   const el = { append() {}, value: '', style: {}, dataset: {}, classList: { add() {}, remove() {}, toggle() {}, contains: () => false }, addEventListener() {} };
   const ctx = vm.createContext({
-    window: { addEventListener() {}, swiftSource: require('../buildtools') },
+    URL, window: { addEventListener() {}, swiftSource: require('../buildtools') },
     navigator: { language: 'pl' },
     document: { createElement: () => el, querySelector: () => el, querySelectorAll: () => [], addEventListener() {} },
     require: Object.assign(() => {}, { config() {} }), applyIcons() {}, setTimeout() {}, clearTimeout() {},
@@ -18,7 +18,7 @@ function renderer() {
   const run = source => vm.runInContext(source, ctx);
   for (const name of ['sf-symbols', 'swift-lang', 'app', 'lsp']) run(fs.readFileSync(path.join(__dirname, '../src/' + name + '.js'), 'utf8'));
   run('renderIssues = renderReports = renderTree = updateActivityIssues = setStatus = updateRunButtons = finishBuildLog = () => {}');
-  const root = 'C:\\Projekt', file = root + '\\View.swift';
+  const root = '/Projekt', file = root + '/View.swift';
   const model = { revision: 1, getValue: () => 'import SwiftUI', isDisposed: () => false,
     getVersionId() { return this.revision; }, getAlternativeVersionId() { return this.revision; },
     getLineCount: () => 2, getWordAtPosition: () => null, getLineMaxColumn: () => 12,

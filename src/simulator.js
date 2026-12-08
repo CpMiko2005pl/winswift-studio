@@ -254,8 +254,7 @@ function buildImage(n) {
   }
   const img = document.createElement('img');
   img.className = 'img' + (n.p.resizable ? ' resizable' : '');
-  const parts = n.p.src.replace(/\\/g, '/').split('/');
-  img.src = 'file:///' + parts.map((part, index) => index === 0 && /^[A-Za-z]:$/.test(part) ? part : encodeURIComponent(part)).join('/');
+  img.src = 'file://' + n.p.src.split('/').map(encodeURIComponent).join('/');
   img.draggable = false;
   img._H = img._V = !!n.p.resizable;
   // an image without .resizable() is drawn at its size in points (pixels ÷ the asset's 1x/2x/3x scale)

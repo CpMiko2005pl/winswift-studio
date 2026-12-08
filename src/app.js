@@ -6,10 +6,10 @@ const appEl = $('#app');
 // `api` is the global exposed by preload.js
 
 const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-const norm = p => (p || '').replace(/\//g, '\\').toLowerCase();
+const norm = p => p || '';
 const basename = p => p.split(/[\\/]/).pop();
 const dirname = p => p.replace(/[\\/][^\\/]*$/, '');
-const sep = '\\';
+const sep = '/';
 const debounce = (fn, ms) => { let t; return (...a) => { clearTimeout(t); t = setTimeout(() => fn(...a), ms); }; };
 const timeLabel = d => `Today at ${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
 
@@ -541,6 +541,7 @@ $('#jb-path').addEventListener('click', async e => {
 // ======================================================================== project
 
 async function openProject(root, { file } = {}) {
+  if (root.endsWith('.xcodeproj') && await api.exists(root + '/project.pbxproj')) root = dirname(root);
   if (S.root && norm(S.root) !== norm(root)) {
     if (!(await confirmDiscardAll())) return;
     closeProject(true);
@@ -977,7 +978,7 @@ function startRename(row) {
     if (!commit || !name || name === old) { $('#tree').focus(); return; }
     try {
       // keep open buffers: save, rename, reopen under the new path
-      const affected = [...S.docs.values()].filter(d => d.kind === 'file' && (norm(d.path) === norm(p) || norm(d.path).startsWith(norm(p) + '\\')));
+      const affected = [...S.docs.values()].filter(d => d.kind === 'file' && (norm(d.path) === norm(p) || norm(d.path).startsWith(norm(p) + '/')));
       for (const d of affected) if (isDirty(d) && !(await saveDoc(d))) return;
       const to = await api.rename(p, name);
       const wasActive = activeDoc();
@@ -1011,7 +1012,7 @@ async function trashPath(p) {
   const r = await api.confirm(`Do you want to move “${basename(p)}” to the Recycle Bin?`, 'You can restore it from the Recycle Bin.', ['Move to Recycle Bin', 'Cancel']);
   if (r !== 0) return;
   for (const d of [...S.docs.values()]) {
-    if (d.kind === 'file' && (norm(d.path) === norm(p) || norm(d.path).startsWith(norm(p) + '\\'))) {
+    if (d.kind === 'file' && (norm(d.path) === norm(p) || norm(d.path).startsWith(norm(p) + '/'))) {
       await closeTab(d.key, { force: true });
       disposeDoc(d);
     }
@@ -1589,7 +1590,7 @@ api.on('build:event', ev => {
       if (r) { r.log.push(ev.text); if (r.doc) appendLog(r.doc, ev.text); }
       break;
     case 'diag': {
-      const inProject = !!(ev.file && S.root && (norm(ev.file) === norm(S.root) || norm(ev.file).startsWith(norm(S.root) + '\\')) && !norm(ev.file).includes('\\.build\\'));
+      const inProject = !!(ev.file && S.root && (norm(ev.file) === norm(S.root) || norm(ev.file).startsWith(norm(S.root) + '/')) && !norm(ev.file).includes('/.build/'));
       const doc = inProject && S.docs.get(docKey(ev.file));
       if (doc && r?.versions.get(norm(ev.file)) !== doc.model.getVersionId()) break;
       if (ev.severity === 'note' && !inProject) break;
@@ -1949,7 +1950,7 @@ async function updateToolchainLabel(refresh) {
 }
 
 $('#tc-close').onclick = () => hideOverlay('toolchain-sheet');
-$('#tc-download').onclick = () => api.openExternal('https://www.swift.org/install/windows/');
+$('#tc-download').onclick = () => api.openExternal('https://www.swift.org/install/linux/');
 $('#tc-retry').onclick = async () => {
   await updateToolchainLabel(true);
   if (S.toolchain.found) { hideOverlay('toolchain-sheet'); toast(`Found Swift ${S.toolchain.version}`); setStatus(S.root ? 'ready' : 'none'); }
@@ -2180,9 +2181,7 @@ function showUpdateSheet() {
   const u = S.update;
   if (!u) return;
   $('#upd-title').textContent = L(`Dostępna jest wersja ${u.latest}`, `WinSwift Studio ${u.latest} is available`);
-  $('#upd-sub').textContent = L(`Masz wersję ${u.current}. `, `You have ${u.current}. `) + (u.canInstall
-    ? L('Aktualizacja pobierze się i zainstaluje sama, a program uruchomi się ponownie. Projekty i ustawienia zostają.', 'The update downloads and installs itself, then the app restarts. Your projects and settings stay.')
-    : L('Pobierz nową wersję i zainstaluj ją na starą.', 'Download the new version and install it over this one.'));
+  $('#upd-sub').textContent = L('Pobierz pakiet .deb, a następnie zainstaluj go menedżerem pakietów Ubuntu.', 'Download the .deb and install it with the Ubuntu package manager.');
   $('#upd-notes').textContent = (PL ? u.notes : u.notesEn) || '';
   $('#upd-progress').hidden = !S.updDownloading;
   $('#upd-error').textContent = '';
@@ -2202,7 +2201,6 @@ $('#upd-later').onclick = () => {
 $('#upd-go').onclick = async () => {
   const u = S.update;
   if (!u || S.updDownloading) return;
-  if (!u.canInstall) { api.openExternal(u.url || u.page); hideOverlay('update-sheet'); return; }
   S.updDownloading = true;
   $('#upd-go').disabled = true;
   $('#upd-later').textContent = L('Anuluj', 'Cancel');
@@ -2224,15 +2222,8 @@ $('#upd-go').onclick = async () => {
       : L('Pobieranie nie powiodło się. Sprawdź internet i spróbuj ponownie.', 'The download failed. Check your internet connection and try again.');
     return;
   }
-  $('#upd-bar').style.width = '100%';
-  $('#upd-status').textContent = L('Instaluję… WinSwift Studio zamknie się i za chwilę uruchomi ponownie.', 'Installing… WinSwift Studio closes and restarts in a moment.');
-  $('#upd-later').hidden = true;
-  try { await saveAll(); } catch {}
-  if (!(await api.installUpdate(r.file))) {
-    $('#upd-error').textContent = L('Nie udało się uruchomić instalatora.', 'Could not start the installer.');
-    $('#upd-go').disabled = false;
-    $('#upd-later').hidden = false;
-  }
+  api.reveal(r.file);
+  hideOverlay('update-sheet');
 };
 
 api.on('update:progress', p => {
@@ -2403,7 +2394,7 @@ async function cmdOpen() {
 async function cmdOpenFile() {
   const p = await api.openFileDialog();
   if (!p) return;
-  if (S.root && norm(p).startsWith(norm(S.root) + '\\')) { openFile(p); return; }
+  if (S.root && norm(p).startsWith(norm(S.root) + '/')) { openFile(p); return; }
   await openProject(dirname(p), { file: p });
 }
 
@@ -2648,7 +2639,7 @@ function syncUserSnippets() {
 async function cmdAbout() {
   const v = await api.version();
   const tc = await api.toolchain();
-  $('#about-text').innerHTML = `Version ${esc(v)}<br>${tc.found ? `Swift ${esc(tc.version)}<br><span style="font-size:11px;word-break:break-all">${esc(tc.path)}</span>` : 'Swift toolchain not installed'}<br><br>Build iPhone apps in Swift and SwiftUI on Windows 10 and 11:<br>an Xcode-style IDE with an iPhone simulator, live previews and LLDB.<br><br><span style="font-size:11px">Not affiliated with Apple Inc. Xcode, Swift, SwiftUI, iPhone and iOS<br>are trademarks of Apple Inc.</span>`;
+  $('#about-text').innerHTML = `Version ${esc(v)}<br>${tc.found ? `Swift ${esc(tc.version)}<br><span style="font-size:11px;word-break:break-all">${esc(tc.path)}</span>` : 'Swift toolchain not installed'}<br><br>Build iPhone apps in Swift and SwiftUI on Ubuntu Linux:<br>an Xcode-style IDE with an iPhone simulator, live previews and LLDB.<br><br><span style="font-size:11px">Not affiliated with Apple Inc. Xcode, Swift, SwiftUI, iPhone and iOS<br>are trademarks of Apple Inc.</span>`;
   showOverlay('about');
 }
 $('#about-ok').onclick = () => hideOverlay('about');
@@ -2667,7 +2658,7 @@ $('#scheme').onclick = async e => {
     { id: 'x', label: S.name, checked: true },
     { type: 'separator' },
     ...(S.ios ? [{ id: 'x-h', label: 'iOS Simulators', enabled: false }, ...SIM_DEVICES.map(d => ({ id: 'dest:' + d.name, label: `${d.name} — iOS 18.0`, checked: S.device === d.name }))]
-      : [{ id: 'pc', label: 'My PC (Windows, x86_64)', checked: true }]),
+      : [{ id: 'pc', label: 'My PC (Linux, x86_64)', checked: true }]),
     { type: 'separator' },
     { id: 'edit-scheme', label: 'Edit Scheme…', accel: 'CmdOrCtrl+Shift+,' },
     { type: 'separator' },
@@ -2679,7 +2670,7 @@ $('#scheme').onclick = async e => {
   if (id === 'edit-scheme') showEditScheme();
   if (id === 'tc') cmdAbout();
   if (id === 'refresh') { await updateToolchainLabel(true); toast(S.toolchain.found ? `Swift ${S.toolchain.version}` : 'No Swift toolchain found'); }
-  if (id === 'build-folder') api.openPath(S.root + '\\.build');
+  if (id === 'build-folder') api.openPath(S.root + '/.build');
 };
 
 // ======================================================================== menus & shortcuts
@@ -2880,14 +2871,13 @@ function menuTemplate(name) {
       { id: 'build-folder', label: 'Show Build Folder in Explorer', enabled: hasProj },
       { type: 'separator' },
       { id: 'preview', label: 'Run #Preview in Simulator', enabled: hasProj },
-      { label: 'Destination', enabled: hasProj, submenu: S.ios ? SIM_DEVICES.map(d => ({ id: 'dest:' + d.name, label: `${d.name} (Simulator)`, checked: S.device === d.name })) : [{ id: 'x-dest', label: 'My PC (Windows, x86_64)', checked: true }] },
+      { label: 'Destination', enabled: hasProj, submenu: S.ios ? SIM_DEVICES.map(d => ({ id: 'dest:' + d.name, label: `${d.name} (Simulator)`, checked: S.device === d.name })) : [{ id: 'x-dest', label: 'My PC (Linux, x86_64)', checked: true }] },
       { label: 'Scheme', submenu: [
         { id: 'edit-scheme', label: 'Edit Scheme…', accel: 'CmdOrCtrl+Shift+,', enabled: hasProj },
       ] },
       { id: 'project-editor', label: 'Project Settings (Info, Localizations, Build Settings)', enabled: hasProj },
       { type: 'separator' },
       { id: 'toolchain', label: 'Toolchain…' },
-      { id: 'install-sdk', label: 'Install Windows SDK (no admin)…' },
     ],
     debug: [
       { id: 'dbg-continue', label: DBG.paused ? 'Continue' : 'Pause', accel: 'CmdOrCtrl+Alt+Y', enabled: DBG.session },
@@ -2924,7 +2914,7 @@ function menuTemplate(name) {
       { id: 'quick-help', label: 'Quick Help for Selected Item', accel: 'CmdOrCtrl+Shift+Alt+H', enabled: isFile },
       { type: 'separator' },
       { id: 'help-book', label: 'The Swift Programming Language' },
-      { id: 'help-windows', label: 'Swift on Windows' },
+      { id: 'help-windows', label: 'Swift on Linux' },
       { id: 'help-stdlib', label: 'Swift Standard Library Reference' },
       { type: 'separator' },
       { id: 'help-keys', label: 'Keyboard Shortcuts' },
@@ -3088,7 +3078,7 @@ const COMMANDS = {
   'build': () => runAction('build'),
   'stop': stopAction,
   'clean': cleanAction,
-  'build-folder': () => S.root && api.openPath(S.root + '\\.build'),
+  'build-folder': () => S.root && api.openPath(S.root + '/.build'),
   'clear-console': consoleClear,
   'toolchain': cmdAbout,
   'edit-scheme': () => showEditScheme(),
@@ -3096,12 +3086,6 @@ const COMMANDS = {
   'add-files': async () => { if (!S.root) return; const f = await api.openFilesDialog(); if (f.length) { await api.importFiles(targetDir(), f); await loadTree(); renderTree(); } },
   'preview': previewAction,
   'show-simulator': () => api.showSimulator(),
-  'install-sdk': async () => {
-    toggleDebug(true);
-    consoleWrite('Installing the Windows SDK for Swift into %LOCALAPPDATA%\\SwiftCode\\WinSDK…\n', 'c-sys');
-    const ok = await api.installSdk();
-    consoleWrite(ok ? '\nWindows SDK installed.\n' : '\nWindows SDK installation failed.\n', 'c-sys');
-  },
   'welcome': showWelcome,
   'devtools': () => api.devtools(),
   'help-docs': () => {
@@ -3110,7 +3094,7 @@ const COMMANDS = {
     api.openExternal(w ? `https://developer.apple.com/search/?q=${encodeURIComponent(w.word)}` : 'https://developer.apple.com/documentation/swiftui');
   },
   'help-book': () => api.openExternal('https://docs.swift.org/swift-book/documentation/the-swift-programming-language/'),
-  'help-windows': () => api.openExternal('https://www.swift.org/install/windows/'),
+  'help-windows': () => api.openExternal('https://www.swift.org/install/linux/'),
   'help-stdlib': () => api.openExternal('https://developer.apple.com/documentation/swift/swift-standard-library'),
   'help-keys': showShortcuts,
   'sponsor': () => api.openExternal('https://prozlecenie.pl/?utm_source=winswift-studio&utm_medium=app'),

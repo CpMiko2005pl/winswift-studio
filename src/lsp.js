@@ -56,11 +56,13 @@ function windowsOnlyIssue(d, spans, lines) {
 }
 
 function fileUri(p) {
-  const parts = p.replace(/\\/g, '/').split('/');
-  return 'file:///' + parts.map((s, i) => (i === 0 && /^[A-Za-z]:$/.test(s) ? s : encodeURIComponent(s))).join('/');
+  return 'file://' + p.split('/').map(encodeURIComponent).join('/');
 }
 function uriToPath(uri) {
-  try { return decodeURIComponent(String(uri).replace(/^file:\/\/\//i, '')).replace(/\//g, '\\'); } catch { return null; }
+  try {
+    const u = new URL(uri);
+    return u.protocol === 'file:' && !u.host ? decodeURIComponent(u.pathname) : null;
+  } catch { return null; }
 }
 const toLspPos = p => ({ line: p.lineNumber - 1, character: p.column - 1 });
 const fromLspRange = r => new monaco.Range(r.start.line + 1, r.start.character + 1, r.end.line + 1, r.end.character + 1);
@@ -114,7 +116,7 @@ async function lspStopProject() {
 }
 
 function lspWants(doc) {
-  return LSP.active && doc && doc.kind === 'file' && /\.swift$/i.test(doc.path) && LSP.root && norm(doc.path).startsWith(norm(LSP.root).replace(/\\$/, '') + '\\');
+  return LSP.active && doc && doc.kind === 'file' && /\.swift$/i.test(doc.path) && LSP.root && norm(doc.path).startsWith(norm(LSP.root).replace(/\/$/, '') + '/');
 }
 
 function sourceKitText(doc) {

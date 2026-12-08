@@ -4,8 +4,7 @@ const path = require('node:path');
 const { execFile } = require('node:child_process');
 
 function git(root, args) {
-  const local = path.join(process.env.LOCALAPPDATA || '', 'Programs', 'MinGit', 'cmd', 'git.exe');
-  const exe = fs.existsSync(local) ? local : 'git';
+  const exe = 'git';
   return new Promise((resolve, reject) => {
     execFile(exe, ['--no-pager', '--literal-pathspecs', ...args], {
       cwd: root, windowsHide: true, env: { ...process.env, GIT_TERMINAL_PROMPT: '0' }, maxBuffer: 16 * 1024 * 1024

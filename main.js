@@ -19,9 +19,17 @@ const IGNORED_DIRS = new Set(['.build', '.git', '.swiftpm', 'node_modules', '.vs
 // Xcode's own project files: hidden from the navigator like Xcode does, and never searched for sources
 const ignoredEntry = name => name.startsWith('.') || IGNORED_DIRS.has(name) || /\.(xcodeproj|xcworkspace)$/i.test(name);
 
-// the app was renamed (SwiftCode → WinSwift Studio): keep settings, recent projects and the built runtime where they were
-app.setName('WinSwift Studio');
-app.setPath('userData', (!app.isPackaged && process.env.SWIFTCODE_DEBUG && process.env.WINSWIFT_TEST_DIR) || path.join(app.getPath('appData'), 'SwiftCode'));
+app.setName('WinSwift Studio for Linux');
+function xdgDir(variable, fallback) {
+  const value = process.env[variable];
+  const base = value && path.isAbsolute(value) ? value : path.join(os.homedir(), fallback);
+  return path.join(base, 'winswift-studio-linux');
+}
+const testDir = !app.isPackaged && process.env.SWIFTCODE_DEBUG && process.env.WINSWIFT_TEST_DIR;
+const cacheDir = testDir || xdgDir('XDG_CACHE_HOME', '.cache');
+const dataDir = testDir || xdgDir('XDG_DATA_HOME', '.local/share');
+app.setPath('userData', testDir || xdgDir('XDG_CONFIG_HOME', '.config'));
+app.setPath('sessionData', cacheDir);
 
 let win = null;
 let toolEnv = null;          // process env refreshed from the registry (new installs show up without a reboot)
@@ -47,178 +55,30 @@ function saveState(patch) {
 
 // ---------------------------------------------------------------- toolchain / env
 
-function readRegistryEnv() {
-  const ps = "$o=@{m=[Environment]::GetEnvironmentVariables('Machine');u=[Environment]::GetEnvironmentVariables('User')};$o|ConvertTo-Json -Compress -Depth 3";
-  return new Promise(resolve => {
-    execFile('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', ps],
-      { windowsHide: true, maxBuffer: 16 * 1024 * 1024 }, (err, stdout) => {
-        if (err) return resolve(null);
-        try { resolve(JSON.parse(stdout)); } catch { resolve(null); }
-      });
-  });
-}
-
-function globDirs(base, sub) {
-  // base/<any>/sub  for every child of base
-  const out = [];
-  try {
-    for (const d of fs.readdirSync(base)) {
-      const p = path.join(base, d, sub);
-      if (fs.existsSync(p)) out.push(p);
-    }
-  } catch {}
-  return out.sort().reverse();
-}
-
-function knownSwiftDirs() {
-  const local = process.env.LOCALAPPDATA || path.join(os.homedir(), 'AppData', 'Local');
-  const roots = [
-    path.join(local, 'Programs', 'Swift'),
-    'C:\\Program Files\\Swift',
-    'C:\\Library',
-  ];
-  const dirs = [];
-  for (const r of roots) {
-    dirs.push(...globDirs(path.join(r, 'Toolchains'), 'usr\\bin'));
-    dirs.push(...globDirs(path.join(r, 'Runtimes'), 'usr\\bin'));
-    dirs.push(...globDirs(path.join(r, 'Developer', 'Toolchains'), 'usr\\bin'));
-  }
-  return dirs;
-}
-
-function knownSdkRoot() {
-  const local = process.env.LOCALAPPDATA || path.join(os.homedir(), 'AppData', 'Local');
-  for (const r of [path.join(local, 'Programs', 'Swift'), 'C:\\Program Files\\Swift', 'C:\\Library\\Developer']) {
-    const sdks = globDirs(path.join(r, 'Platforms'), 'Windows.platform\\Developer\\SDKs\\Windows.sdk');
-    if (sdks.length) return sdks[0];
-  }
-  return null;
-}
-
-async function refreshEnv() {
-  const env = {};
-  for (const [k, v] of Object.entries(process.env)) env[k] = v;
-  const reg = await readRegistryEnv().catch(() => null);
-  const pathParts = [];
-  if (reg) {
-    for (const scope of [reg.m || {}, reg.u || {}]) {
-      for (const [k, v] of Object.entries(scope)) {
-        if (k.toLowerCase() === 'path') pathParts.push(String(v));
-        else env[k] = String(v);
-      }
-    }
-  }
-  const procPath = Object.entries(process.env).find(([k]) => k.toLowerCase() === 'path');
-  if (procPath) pathParts.push(procPath[1]);
-  pathParts.push(...knownSwiftDirs());
-  for (const k of Object.keys(env)) if (k.toLowerCase() === 'path') delete env[k];
-  const seen = new Set();
-  env.Path = pathParts.join(';').split(';').filter(p => {
-    const key = p.trim().toLowerCase();
-    if (!key || seen.has(key)) return false;
-    seen.add(key);
-    return true;
-  }).join(';');
-  if (!env.SDKROOT) {
-    const sdk = knownSdkRoot();
-    if (sdk) env.SDKROOT = sdk + '\\';
-  }
-  applyMsvcEnv(env);
-  toolEnv = env;
-  return env;
-}
-
-// Swift links against MSVC + the Windows SDK. When they aren't registered system-wide (e.g. the SDK was
-// unpacked per-user by scripts/fetch-winsdk.js) we set up the same variables vcvars64.bat would.
-function findMsvc() {
-  const bases = ['C:\\Program Files (x86)\\Microsoft Visual Studio', 'C:\\Program Files\\Microsoft Visual Studio'];
-  const found = [];
-  for (const base of bases) {
-    for (const ver of safeReaddir(base)) {
-      for (const edition of safeReaddir(path.join(base, ver))) {
-        const msvc = path.join(base, ver, edition, 'VC', 'Tools', 'MSVC');
-        for (const v of safeReaddir(msvc)) {
-          const dir = path.join(msvc, v);
-          if (fs.existsSync(path.join(dir, 'lib', 'x64', 'msvcrt.lib'))) found.push(dir);
-        }
-      }
-    }
-  }
-  return found.sort().pop() || null;
-}
-
-function findWindowsSdk() {
-  const local = process.env.LOCALAPPDATA || path.join(os.homedir(), 'AppData', 'Local');
-  try {
-    const j = JSON.parse(fs.readFileSync(path.join(local, 'SwiftCode', 'WinSDK', 'sdk.json'), 'utf8'));
-    if (fs.existsSync(path.join(j.root, 'Include', j.version, 'ucrt'))) return j;
-  } catch {}
-  const root = 'C:\\Program Files (x86)\\Windows Kits\\10';
-  const v = safeReaddir(path.join(root, 'Include')).filter(d => fs.existsSync(path.join(root, 'Include', d, 'ucrt')) && fs.existsSync(path.join(root, 'Lib', d, 'um', 'x64'))).sort().pop();
-  return v ? { root, version: v } : null;
-}
-
 function safeReaddir(p) { try { return fs.readdirSync(p); } catch { return []; } }
 
-let vfsOverlay = null;     // module-map overlay for a per-user SDK (the Swift installer can't patch it without admin)
-
-function swiftFlags() {
-  return vfsOverlay ? ['-vfsoverlay', vfsOverlay, '-Xcc', '-ivfsoverlay', '-Xcc', vfsOverlay] : [];
-}
-
-function writeOverlay(env, vc, sdk) {
-  vfsOverlay = null;
-  if (!env.SDKROOT) return;
-  const share = path.join(env.SDKROOT, 'usr', 'share');
-  if (!fs.existsSync(path.join(share, 'ucrt.modulemap'))) return;
-  const inc = d => path.join(sdk.root, 'Include', sdk.version, d);
-  const file = (name, src) => ({ name, type: 'file', 'external-contents': path.join(share, src) });
-  const roots = [
-    { name: inc('ucrt'), type: 'directory', contents: [file('module.modulemap', 'ucrt.modulemap')] },
-    { name: inc('um'), type: 'directory', contents: [file('module.modulemap', 'winsdk_um.modulemap')] },
-    { name: inc('shared'), type: 'directory', contents: [file('module.modulemap', 'winsdk_shared.modulemap')] },
-    { name: path.join(vc, 'include'), type: 'directory', contents: [file('module.modulemap', 'vcruntime.modulemap'), file('vcruntime.apinotes', 'vcruntime.apinotes')] },
-  ];
-  const out = path.join(app.getPath('userData'), 'swift-overlay.yaml');
-  fs.mkdirSync(path.dirname(out), { recursive: true });
-  fs.writeFileSync(out, JSON.stringify({ version: 0, 'case-sensitive': 'false', roots }, null, 2));
-  vfsOverlay = out;
-}
-
-function applyMsvcEnv(env) {
-  vfsOverlay = null;
-  if (env.INCLUDE && env.LIB) return;
-  const vc = findMsvc();
-  const sdk = findWindowsSdk();
-  if (!vc || !sdk) return;
-  // lib.exe / link.exe are needed for static libraries (the SwiftUI runtime)
-  const msvcBin = path.join(vc, 'bin', 'Hostx64', 'x64');
-  if (fs.existsSync(msvcBin)) env.Path = msvcBin + ';' + env.Path;
-  // a system-wide SDK already got its module maps from the Swift installer
-  if (!sdk.root.toLowerCase().startsWith('c:\\program files')) writeOverlay(env, vc, sdk);
-  const inc = d => path.join(sdk.root, 'Include', sdk.version, d);
-  const lib = d => path.join(sdk.root, 'Lib', sdk.version, d, 'x64');
-  env.INCLUDE = [path.join(vc, 'include'), inc('ucrt'), inc('um'), inc('shared'), inc('winrt'), inc('cppwinrt')].join(';');
-  env.LIB = [path.join(vc, 'lib', 'x64'), lib('ucrt'), lib('um')].join(';');
-  env.UniversalCRTSdkDir = sdk.root + '\\';
-  env.UCRTVersion = sdk.version;
-  env.WindowsSdkDir = sdk.root + '\\';
-  env.WindowsSDKVersion = sdk.version + '\\';
-  env.VCToolsInstallDir = vc + '\\';
-  env.VSCMD_ARG_TGT_ARCH = 'x64';
+function refreshEnv() {
+  const dirs = [...(process.env.PATH || '').split(path.delimiter),
+    path.join(process.env.SWIFTLY_HOME_DIR || path.join(os.homedir(), '.local/share/swiftly'), 'bin'),
+    '/opt/swift/usr/bin', '/usr/local/swift/usr/bin', '/usr/bin'];
+  toolEnv = { ...process.env, PATH: [...new Set(dirs.filter(p => path.isAbsolute(p)))].join(path.delimiter) };
+  return toolEnv;
 }
 
 function findOnPath(exe) {
-  for (const dir of (toolEnv?.Path || '').split(';')) {
+  for (const dir of toolEnv.PATH.split(path.delimiter)) {
     const p = path.join(dir, exe);
-    try { if (fs.statSync(p).isFile()) return p; } catch {}
+    try {
+      fs.accessSync(p, fs.constants.X_OK);
+      if (fs.statSync(p).isFile()) return p;
+    } catch {}
   }
   return null;
 }
 
 async function toolchainInfo() {
   if (!toolEnv) await refreshEnv();
-  const swiftc = findOnPath('swiftc.exe');
+  const swiftc = findOnPath('swiftc');
   if (!swiftc) return { found: false };
   return new Promise(resolve => {
     execFile(swiftc, ['--version'], { env: toolEnv, windowsHide: true }, (err, stdout, stderr) => {
@@ -273,7 +133,7 @@ async function projectSwiftFiles(root) {
   try { x = xcode.appSources(root); } catch {}
   if (x) {
     const files = new Set(x.files.map(norm)), excluded = new Set(x.excluded.map(norm));
-    const inDir = f => x.dirs.some(d => norm(f).startsWith(norm(d) + '\\'));
+    const inDir = f => x.dirs.some(d => norm(f).startsWith(norm(d) + path.sep));
     const picked = all.filter(f => (files.has(norm(f)) || inDir(f)) && !excluded.has(norm(f)));
     // files an older WinSwift added without telling the Xcode project still belong to the app
     let extra = [];
@@ -285,10 +145,9 @@ async function projectSwiftFiles(root) {
 
 /** git in the project folder; null when git is missing or the folder isn't a repository. */
 function gitQuiet(root, args) {
-  const local = path.join(process.env.LOCALAPPDATA || '', 'Programs', 'MinGit', 'cmd', 'git.exe');
   return new Promise(resolve => {
     try {
-      execFile(fs.existsSync(local) ? local : 'git', ['--no-pager', ...args], { cwd: root, windowsHide: true, env: { ...process.env, GIT_TERMINAL_PROMPT: '0' } },
+      execFile('git', ['--no-pager', ...args], { cwd: root, windowsHide: true, env: { ...process.env, GIT_TERMINAL_PROMPT: '0' } },
         (err, stdout) => resolve(err ? null : String(stdout || '')));
     } catch { resolve(null); }
   });
@@ -727,7 +586,7 @@ function runTool(cmd, args, cwd, { hideWarningsFrom } = {}) {
     ev('log', { text: `> ${path.basename(cmd)} ${args.map(a => (/\s/.test(a) ? `"${a}"` : a)).join(' ')}` });
     let proc;
     try {
-      proc = spawn(cmd, args, { cwd, env: toolEnv, windowsHide: true });
+      proc = spawn(cmd, args, { detached: true, cwd, env: toolEnv, windowsHide: true });
     } catch (e) {
       ev('log', { text: String(e) });
       return resolve(-1);
@@ -737,7 +596,7 @@ function runTool(cmd, args, cwd, { hideWarningsFrom } = {}) {
       const line = raw.replace(/\r+$/, '');
       const m = line.match(DIAG_RE);
       // warnings caused by SwiftCode's own entry wrapper (e.g. about #sourceLocation) are noise for the user
-      if (m) hiding = !!hideWarningsFrom && m[4] !== 'error' && m[1].replace(/\\\\/g, '\\').toLowerCase().startsWith(hideWarningsFrom.toLowerCase());
+      if (m) hiding = !!hideWarningsFrom && m[4] !== 'error' && m[1].replace(/\\\\/g, '\\').startsWith(hideWarningsFrom);
       // SwiftCode's NSDataDetector does return links, so corelibs' deprecation of .link is noise
       if (m && /These types of result will not be returned by swift-corelibs-foundation/.test(m[5])) hiding = true;
       if (hiding) return;
@@ -769,16 +628,15 @@ function moduleName(name) {
 // #sourceLocation keeps every diagnostic pointing at the user's real file and line.
 // The prelude also holds the program at the start while the debugger attaches and installs breakpoints
 // (SwiftCode then creates the gate file named by SWIFTCODE_DEBUG_GATE).
-const PRELUDE = `import CRT
-_ = setvbuf(__acrt_iob_func(1), nil, _IONBF, 0)
-_ = setvbuf(__acrt_iob_func(2), nil, _IONBF, 0)
-@_silgen_name("Sleep") func __swiftcodeSleep(_ ms: UInt32)
-if let __gate = getenv("SWIFTCODE_DEBUG_GATE") { var __n = 0; while __n < 1000 { if let __f = fopen(__gate, "r") { fclose(__f); break }; __swiftcodeSleep(10); __n += 1 } }
+const PRELUDE = `import Glibc
+_ = setvbuf(stdout, nil, _IONBF, 0)
+_ = setvbuf(stderr, nil, _IONBF, 0)
+if let __gate = getenv("SWIFTCODE_DEBUG_GATE") { var __n = 0; while __n < 1000 { if let __f = fopen(__gate, "r") { fclose(__f); break }; usleep(10000); __n += 1 } }
 `;
 
 /** Debug builds carry DWARF (LLDB on Windows reads it reliably; it needs lld to keep it in the .exe). */
 function debugFlags() {
-  return findOnPath('lld-link.exe') ? ['-g', '-debug-info-format=dwarf', '-use-ld=lld', '-Xlinker', '-debug:dwarf'] : [];
+  return ['-g'];
 }
 
 /** Edit Scheme ▸ Run ▸ Build Configuration: Debug (-Onone + debug info) or Release (-O). */
@@ -787,7 +645,7 @@ function configFlags(root, withDebugInfo = true) {
   return ['-Onone', ...(withDebugInfo ? debugFlags() : [])];
 }
 
-// ---------------------------------------------------------------- SwiftUI for Windows
+// ---------------------------------------------------------------- SwiftUI for Linux
 
 const SWIFTUI_SRC = path.join(__dirname, 'runtime', 'SwiftUI');
 
@@ -802,15 +660,20 @@ function runtimeDirFor(swiftVersion) {
   const hash = crypto.createHash('sha1');
   hash.update(String(swiftVersion));
   for (const f of files) hash.update(fs.readFileSync(f));
-  return { dir: path.join(app.getPath('userData'), 'swiftui', hash.digest('hex').slice(0, 12)), files };
+  return { dir: path.join(cacheDir, 'swiftui', hash.digest('hex').slice(0, 12)), files };
 }
 
 const backgroundTools = new Set();
 function quietTool(cmd, args, cwd, onSpawn) {
   return new Promise(resolve => {
-    const proc = execFile(cmd, args, { cwd, env: toolEnv, windowsHide: true, maxBuffer: 64 * 1024 * 1024 }, (err, stdout, stderr) => {
+    const proc = spawn(cmd, args, { cwd, env: toolEnv, detached: true });
+    const chunks = [];
+    proc.stdout.on('data', data => chunks.push(data));
+    proc.stderr.on('data', data => chunks.push(data));
+    proc.on('error', error => chunks.push(Buffer.from(error.message)));
+    proc.on('close', code => {
       backgroundTools.delete(proc);
-      resolve({ code: err ? (err.code ?? 1) : 0, output: String(stdout || '') + String(stderr || '') });
+      resolve({ code: code ?? -1, output: Buffer.concat(chunks).toString() });
     });
     backgroundTools.add(proc);
     onSpawn?.(proc);
@@ -818,12 +681,12 @@ function quietTool(cmd, args, cwd, onSpawn) {
 }
 
 async function ensureStubModules(dir) {
-  const swiftc = findOnPath('swiftc.exe');
+  const swiftc = findOnPath('swiftc');
   const stub = path.join(dir, 'stub.swift');
   if (!fs.existsSync(stub)) await fsp.writeFile(stub, '@_exported import SwiftUI\n');
   for (const m of APPLE_STUB_MODULES) {
     if (fs.existsSync(path.join(dir, `${m}.swiftmodule`))) continue;
-    const result = await quietTool(swiftc, ['-parse-as-library', '-module-name', m, '-swift-version', '5', ...swiftFlags(), '-I', dir,
+    const result = await quietTool(swiftc, ['-parse-as-library', '-module-name', m, '-swift-version', '5', '-I', dir,
       '-emit-module', '-emit-module-path', path.join(dir, `${m}.swiftmodule`), stub], dir);
     if (result.code !== 0) throw Error(result.output || 'Could not prepare module ' + m);
   }
@@ -832,17 +695,17 @@ async function ensureStubModules(dir) {
 async function ensureSwiftUIRuntime(swiftVersion, { silent = false } = {}) {
   const { dir, files } = runtimeDirFor(swiftVersion);
   if (runtimeBuild) return runtimeBuild;
-  if (fs.existsSync(path.join(dir, 'SwiftUI.lib')) && fs.existsSync(path.join(dir, 'SwiftUI.swiftmodule'))) return dir;
+  if (fs.existsSync(path.join(dir, 'libSwiftUI.a')) && fs.existsSync(path.join(dir, 'SwiftUI.swiftmodule'))) return dir;
   runtimeBuild = (async () => {
     await fsp.mkdir(dir, { recursive: true });
-    if (!silent) ev('log', { text: 'Building SwiftUI for Windows runtime (first build only, takes a minute)…' });
+    if (!silent) ev('log', { text: 'Building SwiftUI for Linux runtime (first build only, takes a minute)…' });
     ev('phase', { text: 'Preparing SwiftUI' });
     const args = [
-      '-parse-as-library', '-module-name', 'SwiftUI', '-swift-version', '5', '-diagnostic-style=llvm', ...swiftFlags(),
+      '-parse-as-library', '-module-name', 'SwiftUI', '-swift-version', '5', '-diagnostic-style=llvm',
       '-emit-module', '-emit-module-path', path.join(dir, 'SwiftUI.swiftmodule'),
-      '-emit-library', '-static', '-o', path.join(dir, 'SwiftUI.lib'), ...files,
+      '-emit-library', '-static', '-whole-module-optimization', '-o', path.join(dir, 'libSwiftUI.a'), ...files,
     ];
-    const code = silent ? (await quietTool(findOnPath('swiftc.exe'), args, dir)).code : await runTool(findOnPath('swiftc.exe'), args, dir);
+    const code = silent ? (await quietTool(findOnPath('swiftc'), args, dir)).code : await runTool(findOnPath('swiftc'), args, dir);
     ev('phase', { text: '' });
     return code === 0 ? dir : null;
   })();
@@ -863,7 +726,7 @@ async function buildSwiftUIProject(root, files, swiftVersion, preview, opts = {}
   const quiet = !!opts.quiet;    // canvas previews build in the background without touching the build log or issues
   const rt = await ensureSwiftUIRuntime(swiftVersion, { silent: quiet });
   if (!rt) {
-    const message = 'Could not build the SwiftUI for Windows runtime (see the build log).';
+    const message = 'Could not build the SwiftUI for Linux runtime (see the build log).';
     if (quiet) return { ok: false, errors: [{ message }] };
     ev('diag', { file: null, line: 0, col: 0, severity: 'error', message });
     return { ok: false };
@@ -892,9 +755,9 @@ async function buildSwiftUIProject(root, files, swiftVersion, preview, opts = {}
   let i = 0;
   for (const f of (files)) {
     // the canvas previews what's in the editor, saved or not
-    const override = opts.overrides && opts.overrides[f.toLowerCase()];
+    const override = opts.overrides && opts.overrides[f];
     let src = override != null ? override : await fsp.readFile(f, 'utf8');
-    const namedMain = path.basename(f).toLowerCase() === 'main.swift';
+    const namedMain = path.basename(f) === 'main.swift';
     const { code, previews } = stripPreviews(src);
     if (preview && !previewFound && norm(f) === norm(preview.file) && previews.length) previewFound = previews[Math.min(preview.index || 0, previews.length - 1)];
     let body = rewriteForWindows(code, state);
@@ -927,14 +790,14 @@ async function buildSwiftUIProject(root, files, swiftVersion, preview, opts = {}
       `import SwiftUI\n@main\nenum __SwiftCodeEntry {\n    @MainActor static func main() { ${setup}${mainType}.main() }\n}\n`);
     inputs.push(path.join(srcDir, '__SwiftCodeEntry.swift'));
   }
-  const exe = path.join(outDir, moduleName(name) + (preview ? (quiet ? '-Canvas' : '-Preview') : '') + '.exe');
-  const args = [...(quiet ? ['-Onone'] : configFlags(root)), '-diagnostic-style=llvm', ...swiftFlags(), '-swift-version', '5', '-enable-bare-slash-regex',
+  const exe = path.join(outDir, moduleName(name) + (preview ? (quiet ? '-Canvas' : '-Preview') : ''));
+  const args = [...(quiet ? ['-Onone'] : configFlags(root)), '-diagnostic-style=llvm', '-swift-version', '5', '-enable-bare-slash-regex',
     '-I', rt, '-L', rt, '-lSwiftUI', ...packs.args, '-module-name', moduleName(name), '-o', exe];
   if (!hasMain) args.push('-parse-as-library');
   args.push(...inputs);
   if (quiet) {
     if (opts.cancelled?.()) return { ok: false, errors: [] };
-    const r = await quietTool(findOnPath('swiftc.exe'), args, root, opts.onCompiler);
+    const r = await quietTool(findOnPath('swiftc'), args, root, opts.onCompiler);
     const errors = [];
     for (const line of r.output.split(/\r?\n/)) {
       const m = line.match(DIAG_RE);
@@ -943,17 +806,17 @@ async function buildSwiftUIProject(root, files, swiftVersion, preview, opts = {}
     if (r.code !== 0 && !errors.length) errors.push({ message: r.output.trim().split(/\r?\n/).slice(-3).join('\n') || 'Build failed' });
     return { ok: r.code === 0, exe, ios: true, errors };
   }
-  const code = await runTool(findOnPath('swiftc.exe'), args, root, { hideWarningsFrom: srcDir });
+  const code = await runTool(findOnPath('swiftc'), args, root, { hideWarningsFrom: srcDir });
   return { ok: code === 0, exe, ios: true };
 }
 
-function norm(p) { return path.resolve(p).toLowerCase(); }
+function norm(p) { return path.resolve(p); }
 
 // ---------------------------------------------------------------- Swift packages (File ▸ Add Package Dependencies…)
 //
 // The project's packages are listed in project.pbxproj like in Xcode. A generated wrapper package (one per project,
 // in the user data folder) depends on every product the app links; SwiftPM fetches and builds it into one static
-// library against the SwiftUI for Windows runtime, and the app links that library. Packages that need UIKit are swapped
+// library against the SwiftUI for Linux runtime, and the app links that library. Packages that need UIKit are swapped
 // for WinSwift's compatible ones (runtime/Packages, see packages.js).
 
 const PACKAGES_COMPAT = path.join(__dirname, 'runtime', 'Packages');
@@ -972,16 +835,10 @@ function compatPackagesHash() {
 }
 
 /** git for SwiftPM and package lookups: on PATH, or the portable MinGit (then put on the tools' PATH). */
-function gitExe() {
-  const found = findOnPath('git.exe');
-  if (found) return found;
-  const local = path.join(process.env.LOCALAPPDATA || '', 'Programs', 'MinGit', 'cmd', 'git.exe');
-  if (fs.existsSync(local)) { toolEnv.Path = path.dirname(local) + ';' + toolEnv.Path; return local; }
-  return null;
-}
+function gitExe() { return findOnPath('git'); }
 
 function packagesDir(root) {
-  return path.join(app.getPath('userData'), 'packages', crypto.createHash('sha1').update(norm(root)).digest('hex').slice(0, 12));
+  return path.join(cacheDir, 'packages', crypto.createHash('sha1').update(norm(root)).digest('hex').slice(0, 12));
 }
 
 /** What the last successful package build of the project left for the compiler (nothing is built here). */
@@ -1007,30 +864,26 @@ async function ensurePackages(root, rt, { quiet = false, build = true } = {}) {
   if (done && done.stamp === stamp && fs.existsSync(done.lib)) return { args: argsOf(done), stamp };
   if (!build) return { args: [], stamp: '', missing: true };
   if (!gitExe() && used.some(pk => pk.kind === 'remote' && !pkgs.compatFor(pk.url))) {
-    return { error: 'Git is needed to download Swift packages. Install Git for Windows (https://git-scm.com/download/win), then build again.' };
+    return { error: 'Git is needed to download Swift packages. Install git with apt, then build again.' };
   }
   const dir = packagesDir(root);
   await fsp.mkdir(path.join(dir, 'Sources', pkgs.WRAPPER), { recursive: true });
   await fsp.writeFile(path.join(dir, 'Package.swift'), manifest);
   await fsp.writeFile(path.join(dir, 'Sources', pkgs.WRAPPER, 'Packages.swift'), '// Generated by WinSwift Studio: links the app’s Swift package products.\n');
-  // a per-user Windows SDK needs its module maps for the packages' own manifests too
-  const toolsFlag = parseInt(tc.version, 10) >= 6 ? '-Xbuild-tools-swiftc' : '-Xmanifest';   // -Xmanifest is deprecated in Swift 6
-  const manifestFlags = vfsOverlay ? ['-vfsoverlay', vfsOverlay, '-Xcc', '-ivfsoverlay', '-Xcc', vfsOverlay].flatMap(f => [toolsFlag, f]) : [];
-  const args = ['build', '--build-system', 'native', '--product', pkgs.WRAPPER, '-Xswiftc', '-I', '-Xswiftc', rt,
-    ...swiftFlags().flatMap(f => ['-Xswiftc', f]), ...manifestFlags];
+  const args = ['build', '--product', pkgs.WRAPPER, '-Xswiftc', '-I', '-Xswiftc', rt];
   const names = used.map(pk => pk.kind === 'remote' ? pkgs.repoName(pk.url) : path.basename(pk.path)).join(', ');
   if (!quiet) {
     ev('phase', { text: 'Building Swift packages' });
     ev('log', { text: `Swift packages: ${names}. A new package is downloaded and compiled once — the first build can take a few minutes.` });
   }
-  const swift = findOnPath('swift.exe');
+  const swift = findOnPath('swift');
   const code = quiet ? (await quietTool(swift, args, dir)).code : await runTool(swift, args, dir);
   if (!quiet) ev('phase', { text: '' });
   if (code !== 0) return { error: code === -1 ? 'Build cancelled.' : 'The Swift packages couldn’t be built — the build log shows why.' };
   let info = null;
   try { info = pkgs.linkInfo(dir); } catch {}
   if (!info) return { error: 'The Swift packages were built, but their library wasn’t found.' };
-  const lib = path.join(dir, pkgs.WRAPPER + '.lib');
+  const lib = path.join(dir, 'lib' + pkgs.WRAPPER + '.a');
   await fsp.copyFile(info.lib, lib);
   const link = { stamp, importPath: info.importPath, xcc: info.xcc, lib, packages: names };
   await fsp.writeFile(path.join(dir, 'winswift-link.json'), JSON.stringify(link, null, 1));
@@ -1271,9 +1124,9 @@ async function buildFolderProject(root, swiftVersion, preview) {
   const name = path.basename(root);
   const outDir = path.join(root, '.build', 'swiftcode');
   await fsp.mkdir(path.join(outDir, 'entry'), { recursive: true });
-  const exe = path.join(outDir, moduleName(name) + '.exe');
+  const exe = path.join(outDir, moduleName(name));
 
-  let entry = files.find(f => path.basename(f).toLowerCase() === 'main.swift') || null;
+  let entry = files.find(f => path.basename(f) === 'main.swift') || null;
   let hasMainAttr = false;
   if (!entry) {
     for (const f of files) {
@@ -1296,45 +1149,18 @@ async function buildFolderProject(root, swiftVersion, preview) {
       inputs.push(f);
     }
   }
-  const args = [...configFlags(root), '-diagnostic-style=llvm', ...swiftFlags(), '-module-name', moduleName(name), '-o', exe];
+  const args = [...configFlags(root), '-diagnostic-style=llvm', '-module-name', moduleName(name), '-o', exe];
   if (!entry && hasMainAttr) args.push('-parse-as-library');
   args.push(...inputs);
-  const swiftc = findOnPath('swiftc.exe');
+  const swiftc = findOnPath('swiftc');
   const code = await runTool(swiftc, args, root, { hideWarningsFrom: path.join(outDir, 'entry', 'main.swift') });
   return { ok: code === 0, exe };
 }
 
-// Packages can't get the entry-file prelude, so a CRT initializer object does the same job at link time.
-const UNBUFFER_C = `#include <stdio.h>
-static void __cdecl swiftcode_unbuffer(void) { setvbuf(stdout, NULL, _IONBF, 0); setvbuf(stderr, NULL, _IONBF, 0); }
-#pragma section(".CRT$XCU", read)
-__declspec(allocate(".CRT$XCU")) void (__cdecl *swiftcode_unbuffer_init)(void) = swiftcode_unbuffer;
-#pragma comment(linker, "/include:swiftcode_unbuffer_init")
-`;
-
-async function unbufferObject() {
-  const dir = app.getPath('userData');
-  const obj = path.join(dir, 'unbuffer.obj');
-  if (fs.existsSync(obj)) return obj;
-  const clang = findOnPath('clang.exe');
-  if (!clang) return null;
-  const src = path.join(dir, 'unbuffer.c');
-  await fsp.writeFile(src, UNBUFFER_C);
-  return new Promise(resolve => {
-    execFile(clang, ['--target=x86_64-unknown-windows-msvc', '-c', '-O2', src, '-o', obj], { env: toolEnv, windowsHide: true },
-      err => resolve(err ? null : obj));
-  });
-}
-
 async function buildPackage(root) {
-  const swift = findOnPath('swift.exe');
-  const extra = swiftFlags().flatMap(f => ['-Xswiftc', f]);
-  const obj = await unbufferObject();
-  if (obj) extra.push('-Xlinker', obj);
-  // the native build system honours INCLUDE/LIB, which a per-user Windows SDK relies on
-  const native = vfsOverlay ? ['--build-system', 'native'] : [];
+  const swift = findOnPath('swift');
   const release = (readProjectSettings(root).scheme || {}).configuration === 'release';
-  const code = await runTool(swift, ['build', ...native, ...(release ? ['-c', 'release'] : []), '-Xswiftc', '-diagnostic-style=llvm', ...extra], root);
+  const code = await runTool(swift, ['build', ...(release ? ['-c', 'release'] : []), '-Xswiftc', '-diagnostic-style=llvm'], root);
   return { ok: code === 0, exe: code === 0 ? await newestPackageExe(root, release) : null };
 }
 
@@ -1343,12 +1169,13 @@ async function newestPackageExe(root, release = false) {
   const build = path.join(root, '.build');
   let best = null;
   for (const triple of safeReaddir(build)) {
-    for (const cfg of release ? ['release', path.join('out', 'Products', 'Release-windows-x86_64')] : ['debug', path.join('out', 'Products', 'Debug-windows-x86_64')]) {
+    for (const cfg of [release ? 'release' : 'debug']) {
       const dir = path.join(build, triple, cfg);
       for (const f of safeReaddir(dir)) {
-        if (!f.toLowerCase().endsWith('.exe')) continue;
         const p = path.join(dir, f);
-        const t = fs.statSync(p).mtimeMs;
+        const stat = fs.statSync(p);
+        if (!stat.isFile() || !(stat.mode & 0o111) || f.includes('.so')) continue;
+        const t = stat.mtimeMs;
         if (!best || t > best.t) best = { p, t };
       }
     }
@@ -1365,11 +1192,17 @@ function splitArgs(s) {
   return out;
 }
 
+function spawnProgram(exe, args, cwd, env, debugRun) {
+  const options = { detached: true, cwd, env };
+  if (debugRun) return spawn(path.join(__dirname, 'build', 'debug-launch'), [exe, ...args], options);
+  return spawn(exe, args, options);
+}
+
 function runProgram(cmd, args, cwd, debugRun, extraEnv = {}) {
   return new Promise(resolve => {
     let proc;
     try {
-      proc = spawn(cmd, args, { cwd, env: { ...toolEnv, ...extraEnv, ...(debugRun?.env || {}) }, windowsHide: true });
+      proc = spawnProgram(cmd, args, cwd, { ...toolEnv, ...extraEnv, ...debugRun?.env }, debugRun);
     } catch (e) {
       ev('stderr', { text: String(e) + '\n' });
       return resolve(-1);
@@ -1432,7 +1265,7 @@ function ensureSimWindow(show = true) {
     minWidth: 240, minHeight: 420,
     frame: false, transparent: true, resizable: true, show: false,
     title: 'Simulator', backgroundColor: '#00000000',
-    icon: path.join(__dirname, 'build', 'icon.ico'),
+    icon: path.join(__dirname, 'build', 'icon.png'),
     webPreferences: { preload: path.join(__dirname, 'sim-preload.js'), contextIsolation: true, nodeIntegration: false, backgroundThrottling: false },
   });
   simReady = false;
@@ -1654,7 +1487,7 @@ function showSimMenu(x, y) {
       { label: 'Reset Location & Privacy Permissions', click: () => { setDevice({ perms: {} }); sendToApp({ k: 'locStatus', id: '', v: 'notDetermined' }); } },
       { label: 'Erase All Content and Settings…', click: () => {
         setDevice({ perms: {}, language: 'en', location: 'infinite' });
-        try { fs.rmSync(path.join(app.getPath('userData'), 'simulator-data'), { recursive: true, force: true }); } catch {}
+        try { fs.rmSync(path.join(dataDir, 'simulator-data'), { recursive: true, force: true }); } catch {}
         simSend('sim:language', 'en');
       } },
     ] },
@@ -1691,7 +1524,7 @@ function runIOSApp(exe, root, appName, debugRun, launch = {}) {
     const env = {
       ...toolEnv,
       SWIFTCODE_PROJECT: root,
-      SWIFTCODE_APPDATA: path.join(app.getPath('userData'), 'simulator-data', appName),
+      SWIFTCODE_APPDATA: path.join(dataDir, 'simulator-data', appName),
       SWIFTCODE_LANG: lang,
       SWIFTCODE_REGION: region || '',
       SWIFTCODE_DEVREGION: settings.developmentRegion || 'en',
@@ -1703,7 +1536,7 @@ function runIOSApp(exe, root, appName, debugRun, launch = {}) {
     };
     let proc;
     try {
-      proc = spawn(exe, launch.args || [], { cwd: root, env, windowsHide: true });
+      proc = spawnProgram(exe, launch.args || [], root, env, debugRun);
     } catch (e) {
       ev('stderr', { text: String(e) + '\n' });
       return resolve(-1);
@@ -1884,12 +1717,6 @@ async function onDapEvent(state, msg) {
         id: f.id, name: f.name, line: f.line, column: f.column,
         path: f.source?.path || null, module: f.moduleId || null, hint: f.presentationHint || null,
       }));
-      // attaching on Windows breaks in a helper thread (DbgBreakPoint, 0x80000003) with no code of ours on it:
-      // that's not something to show — Swift traps are 0xC000001D (ud2), not int3
-      if (b.reason === 'exception' && /0x80000003/i.test(`${b.description || ''} ${b.text || ''}`) && !frames.some(f => /^[A-Za-z]:[\\/][^`]*$/.test(f.path || ''))) {
-        await dapRequest(state, 'continue', { threadId: tid });
-        break;
-      }
       send('debug:event', { event: 'stopped', reason: b.reason, description: b.description, text: b.text, threadId: tid, threads, frames, hitBreakpointIds: b.hitBreakpointIds || [] });
       break;
     }
@@ -1908,10 +1735,10 @@ function openGate(gate) { if (gate) try { fs.writeFileSync(gate, '1'); } catch {
 /** Attaches LLDB to a process SwiftCode started (it keeps its pipes), installs breakpoints, then lets it run. */
 async function debugAttach(pid, breakpoints, gate) {
   await debugStop();
-  const exe = findOnPath('lldb-dap.exe');
+  const exe = findOnPath('lldb-dap');
   if (!exe || job?.proc.pid !== pid) { openGate(gate); return false; }
   let proc;
-  try { proc = spawn(exe, [], { env: toolEnv, windowsHide: true }); } catch { openGate(gate); return false; }
+  try { proc = spawn(exe, [], { detached: true, env: toolEnv, windowsHide: true }); } catch { openGate(gate); return false; }
   const state = { proc, buf: Buffer.alloc(0), seq: 1, pending: new Map(), waiters: new Set(), pid };
   dbg = state;
   proc.stdin.on('error', () => {});
@@ -1940,12 +1767,12 @@ async function debugSetBreakpoints(breakpoints, state = dbg) {
   const byFile = new Map();
   for (const b of breakpoints || []) {
     if (!b.path) continue;
-    const k = b.path.toLowerCase();
+    const k = b.path;
     if (!byFile.has(k)) byFile.set(k, { path: b.path, list: [] });
     if (b.enabled !== false) byFile.get(k).list.push({ line: b.line, condition: b.condition || undefined });
   }
   // files that no longer have breakpoints must be cleared too
-  for (const k of state.files || []) if (!byFile.has(k.toLowerCase())) byFile.set(k.toLowerCase(), { path: k, list: [] });
+  for (const k of state.files || []) if (!byFile.has(k)) byFile.set(k, { path: k, list: [] });
   const results = [];
   for (const { path: p, list } of byFile.values()) {
     const r = await dapRequest(state, 'setBreakpoints', { source: { path: p }, breakpoints: list });
@@ -1967,7 +1794,7 @@ async function debugStop(terminate = false) {
 
 /** A run under the debugger: env for the program (the gate) and what to do once it has a pid. */
 function debugPrepare(opts) {
-  if (!opts || !opts.debug || !findOnPath('lldb-dap.exe')) return null;
+  if (!opts || !opts.debug || !findOnPath('lldb-dap')) return null;
   const gate = path.join(os.tmpdir(), `swiftcode-gate-${process.pid}-${Date.now()}`);
   try { fs.rmSync(gate, { force: true }); } catch {}
   return { gate, env: { SWIFTCODE_DEBUG_GATE: gate }, attach: pid => debugAttach(pid, opts.breakpoints || [], gate).then(ok => { if (!ok) openGate(gate); }) };
@@ -1988,7 +1815,7 @@ function canvasKill() {
   if (!p) return Promise.resolve();
   return new Promise(resolve => {
     p.once('close', () => resolve());
-    execFile('taskkill', ['/PID', String(p.pid), '/T', '/F'], { windowsHide: true }, () => setTimeout(resolve, 800));
+    killProcessTree(p);
   });
 }
 
@@ -2017,7 +1844,7 @@ async function canvasStart({ root, file, index = 0, scheme, overrides }, seq) {
   const env = {
     ...toolEnv,
     SWIFTCODE_PROJECT: root,
-    SWIFTCODE_APPDATA: path.join(app.getPath('userData'), 'canvas-data', name),
+    SWIFTCODE_APPDATA: path.join(cacheDir, 'canvas-data', name),
     SWIFTCODE_LANG: dev.language,
     SWIFTCODE_REGION: dev.region || '',
     SWIFTCODE_DEVREGION: settings.developmentRegion || 'en',
@@ -2026,7 +1853,7 @@ async function canvasStart({ root, file, index = 0, scheme, overrides }, seq) {
     SWIFTCODE_SCREEN: SIM_MODELS[simModel()].join('x'),
   };
   let proc;
-  try { proc = spawn(res.exe, [], { cwd: root, env, windowsHide: true }); } catch (e) {
+  try { proc = spawn(res.exe, [], { detached: true, cwd: root, env, windowsHide: true }); } catch (e) {
     canvasEvent({ type: 'error', seq, errors: [{ message: String(e) }] });
     return;
   }
@@ -2068,7 +1895,7 @@ async function compilationInputs(root) {
   const files = (await projectSwiftFiles(root)).sort();
   const sources = await Promise.all(files.map(f => fsp.readFile(f, 'utf8')));
   const ui = sources.some(s => SWIFTUI_IMPORT.test(s));
-  const hasMainFile = files.some((f, i) => path.basename(f).toLowerCase() === 'main.swift' && !/^\s*@main\b/m.test(sources[i]));
+  const hasMainFile = files.some((f, i) => path.basename(f) === 'main.swift' && !/^\s*@main\b/m.test(sources[i]));
   const library = !hasMainFile && (ui || files.length > 1 || sources.some(s => /^\s*@main\b/m.test(s)));
   const models = sources.map(s => ui && s.includes('@Model') ? rewriteModels(s) : null);
   // modules of the project's Swift packages, once a build has made them
@@ -2084,7 +1911,7 @@ async function writeCompileDatabase(root, inputs) {
   const dir = path.join(root, '.build', 'swiftcode');
   await fsp.mkdir(dir, { recursive: true });
   xcode.ensureBuildIgnore(root);
-  const args = [findOnPath('swiftc.exe') || 'swiftc', '-module-name', moduleName(path.basename(root)), ...swiftFlags()];
+  const args = [findOnPath('swiftc') || 'swiftc', '-module-name', moduleName(path.basename(root))];
   if (ui) {
     const tc = await toolchainInfo();
     const rt = await ensureSwiftUIRuntime(tc.version, { silent: true });
@@ -2174,14 +2001,14 @@ async function lspStart(root) {
   const generation = lspGeneration;
   await stopping;
   if (!toolEnv) await refreshEnv();
-  const exe = findOnPath('sourcekit-lsp.exe');
-  if (!exe || !root) return { ok: false, reason: 'sourcekit-lsp.exe not found' };
+  const exe = findOnPath('sourcekit-lsp');
+  if (!exe || !root) return { ok: false, reason: 'sourcekit-lsp not found' };
   send('lsp:notification', { method: 'swiftcode/status', params: { state: 'starting' } });
   let db;
   try { db = await writeCompileDatabase(root); } catch (error) { return { ok: false, reason: error.message }; }
   if (generation !== lspGeneration) return { ok: false };
   let proc;
-  try { proc = spawn(exe, [], { cwd: root, env: toolEnv, windowsHide: true }); } catch (e) { return { ok: false, reason: String(e) }; }
+  try { proc = spawn(exe, [], { detached: true, cwd: root, env: toolEnv, windowsHide: true }); } catch (e) { return { ok: false, reason: String(e) }; }
   const state = { proc, root, buf: Buffer.alloc(0), pending: new Map(), nextId: 1, compileKey: db?.key };
   lsp = state;
   proc.stdin.on('error', () => {});
@@ -2544,16 +2371,6 @@ function registerIpc() {
     return true;
   });
   ipcMain.handle('build:stop', () => stopJob());
-  ipcMain.handle('sdk:install', () => new Promise(resolve => {
-    // reuse Electron's bundled Node to run the per-user SDK fetcher
-    const proc = spawn(process.execPath, [path.join(__dirname, 'scripts', 'fetch-winsdk.js')], {
-      env: { ...process.env, ELECTRON_RUN_AS_NODE: '1' }, windowsHide: true,
-    });
-    proc.stdout.setEncoding('utf8'); proc.stderr.setEncoding('utf8');
-    proc.stdout.on('data', d => ev('stdout', { text: d }));
-    proc.stderr.on('data', d => ev('stderr', { text: d }));
-    proc.on('close', async code => { await refreshEnv(); resolve(code === 0); });
-  }));
   ipcMain.handle('build:stdin', (_e, text) => {
     if (job && job.kind === 'run' && job.proc.stdin.writable) { job.proc.stdin.write(text); return true; }
     return false;
@@ -2638,22 +2455,11 @@ function registerIpc() {
   ipcMain.handle('app:devtools', () => win.webContents.toggleDevTools());
   ipcMain.handle('app:fullscreen', () => win.setFullScreen(!win.isFullScreen()));
   ipcMain.handle('app:version', () => app.getVersion());
-  // the Swift toolchain + VS Build Tools installer script (winget) in its own console window
-  ipcMain.handle('toolchain:install', async () => {
-    const bat = path.join(__dirname, 'packaging', 'Zainstaluj-Swift-i-narzedzia.bat');
-    if (!fs.existsSync(bat)) { shell.openExternal('https://www.swift.org/install/windows/'); return false; }
-    return (await shell.openPath(bat)) === '';
-  });
+  ipcMain.handle('toolchain:install', () => shell.openExternal('https://www.swift.org/install/linux/'));
   // updates: update.json on the website (updater.js) — download with progress, then a silent install that restarts the app
   ipcMain.handle('update:check', () => updater.check());
-  ipcMain.handle('update:download', (_e, info) => updater.download(info, p => send('update:progress', p)));
+  ipcMain.handle('update:download', () => updater.download(cacheDir, p => send('update:progress', p)));
   ipcMain.handle('update:cancel', () => updater.cancel());
-  ipcMain.handle('update:install', (_e, file) => {
-    if (!updater.install(file)) return false;
-    setTimeout(() => { if (win && !win.isDestroyed()) win.__forceClose = true; stopJob(); app.quit(); }, 400);
-    return true;
-  });
-  // activation (activation.js)
   ipcMain.handle('license:state', () => license.state());
   ipcMain.handle('license:activate', (_e, input) => license.activate(input));
   ipcMain.handle('license:deactivate', () => license.deactivate());
@@ -2675,9 +2481,9 @@ function createWindow() {
     minWidth: 900,
     minHeight: 560,
     show: false,
-    title: 'WinSwift Studio',
+    title: 'WinSwift Studio for Linux',
     backgroundColor: '#1f1f24',
-    icon: path.join(__dirname, 'build', 'icon.ico'),
+    icon: path.join(__dirname, 'build', 'icon.png'),
     titleBarStyle: 'hidden',
     titleBarOverlay: { color: '#2b2b2f', symbolColor: '#d6d6d8', height: 52 },
     webPreferences: {
@@ -2747,7 +2553,7 @@ function createWindow() {
 }
 
 function initialPath(argv = process.argv, cwd = process.cwd()) {
-  const args = argv.slice(app.isPackaged ? 1 : 2).filter(a => !a.startsWith('-'));
+  const args = argv.slice(1).filter(a => !a.startsWith('-')).slice(app.isPackaged ? 0 : 1);
   for (const a of args) {
     const p = path.resolve(cwd, a);
     if (fs.existsSync(p)) return p;
@@ -2757,7 +2563,7 @@ function initialPath(argv = process.argv, cwd = process.cwd()) {
 
 function openTarget(p) {
   if (!p) return null;
-  try { return fs.statSync(p).isDirectory() ? { folder: p } : { folder: path.dirname(p), file: p }; } catch { return null; }
+  try { return fs.statSync(p).isDirectory() ? { folder: p.endsWith('.xcodeproj') ? path.dirname(p) : p } : { folder: path.dirname(p), file: p }; } catch { return null; }
 }
 
 // One WinSwift Studio at a time (they share settings, the simulator and the built runtime): a second launch
@@ -2777,13 +2583,13 @@ if (secondInstance) {
 }
 
 Menu.setApplicationMenu(null);
-app.setAppUserModelId('local.swiftcode.ide');
+app.setDesktopName?.('local.winswift.studio.linux.desktop');
 // The transparent simulator window makes Chromium think the IDE window is occluded and it stops painting it.
 app.commandLine.appendSwitch('disable-features', 'CalculateNativeWinOcclusion');
 
 app.whenReady().then(async () => {
   if (secondInstance) return;
-  license.init({ notify: s => send('license:changed', s) });
+  license.init({ dataDir, notify: s => send('license:changed', s) });
   registerIpc();
   refreshEnv();
   createWindow();
@@ -2792,9 +2598,8 @@ app.whenReady().then(async () => {
 app.on('window-all-closed', () => app.quit());
 function killProcessTree(proc) {
   if (!proc?.pid || proc.exitCode !== null) return;
-  try { execFile('taskkill', ['/PID', String(proc.pid), '/T', '/F'], { windowsHide: true }, error => {
-    if (error && proc.exitCode === null) try { proc.kill(); } catch {}
-  }); } catch { try { proc.kill(); } catch {} }
+  try { process.kill(-proc.pid, 'SIGKILL'); }
+  catch (error) { if (error.code !== 'ESRCH') throw error; }
 }
 app.on('before-quit', () => {
   ++jobSeq; ++canvasSeq; ++lspGeneration;

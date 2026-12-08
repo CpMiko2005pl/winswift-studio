@@ -1,11 +1,13 @@
-# Audyt wyj?ciowy ? Windows 1.6.4, commit 2afd0fd
+# Audyt zależności systemowych
 
-| Obszar | Zale?no?? w kopii ?r?d?owej | Cel dla Ubuntu |
+Punktem odniesienia jest commit `2afd0fd` WinSwift Studio 1.6.4.
+
+| Obszar | Zależność od Windows w źródłach | Odpowiednik dla Ubuntu |
 |---|---|---|
-| Proces g??wny | PowerShell odczytuje rejestr, PATH rozdziela ?rednikiem, szuka swiftc.exe, MinGit, MSVC i Windows Kits. Zadania ko?czy przez taskkill /T. | PATH procesu, narz?dzia ELF, grupy proces?w POSIX. |
-| Edytor, projekty, LSP | Klucze ?cie?ek zamieniane na ma?e litery, separatory odwrotne, r?czna konwersja URI dysk?w Windows. | Bezwzgl?dne ?cie?ki POSIX z zachowaniem pisowni, kodowane URI file. Zachowa? parser project.pbxproj. |
-| Swift i runtime | Kompilator buduje SwiftUI.lib, konsola u?ywa CRT, Sleep i inicjalizatora MSVC. Pakiety zak?adaj? katalog docelowy Windows. | libSwiftUI.a, Glibc, natywny linker i katalog SwiftPM dla Linux. Zachowa? ramki UI/EV na potokach. |
-| Debugger | lldb-dap.exe, lld-link, flagi CodeView/DWARF dla PE, filtr ramek wymagaj?cy litery dysku. | lldb-dap, ELF z DWARF, ?cie?ki POSIX. Sprawdzi? ograniczenia ptrace. |
-| Instalator | NSIS, pliki BAT, winget, akcje po pakowaniu dla Windows. | Pakiet Debian amd64 i osobny identyfikator aplikacji. |
-| Aktualizator | Wsp?lny manifest Windows z odno?nikiem do EXE i instalacj? /S. | Osobny manifest linux-amd64, instalacja przez systemowy mened?er pakiet?w. |
-| Dane i licencja | APPDATA/LOCALAPPDATA, MachineGuid z rejestru i safeStorage przez DPAPI. | XDG, identyfikator oparty na /etc/machine-id, zachowany protok?? brokera i podpis Ed25519. |
+| Proces główny | PowerShell odczytuje rejestr. Wyszukiwanie używa PATH ze średnikami, MinGit, MSVC i Windows Kits. Zakończenie zadania wywołuje taskkill /T. | PATH procesu, systemowy Git, grupy procesów POSIX. |
+| Edytor, projekty, LSP | Klucze ścieżek są zamieniane na małe litery. Klient składa URI z litery dysku i odwrotnych ukośników. | Ścieżki POSIX z zachowaniem pisowni i kodowaniem znaków w URI. Parser project.pbxproj pozostaje wspólny. |
+| Swift i runtime | Kompilator buduje SwiftUI.lib. Konsola używa CRT, Sleep i inicjalizatora MSVC. SwiftPM szuka katalogu z nazwą Windows. | libSwiftUI.a, Glibc, ELF i natywny katalog produktów SwiftPM. Ramki UI/EV przechodzą przez istniejące potoki. |
+| Debugger | lldb-dap.exe, lld-link i flagi DWARF dla PE. Filtr ramek wymaga litery dysku. | lldb-dap, ELF z DWARF, ścieżki POSIX. Dołączenie do procesu podlega polityce ptrace. |
+| Instalator | NSIS, pliki BAT, winget i akcje po pakowaniu dla Windows. | Pakiet Debian amd64 i osobny wpis pulpitu. |
+| Aktualizator | Manifest Windows wskazuje EXE. Aktualizator uruchamia instalację z /S. | Osobny manifest linux-amd64 wskazuje pakiet dla systemowego menedżera. |
+| Dane i licencja | APPDATA/LOCALAPPDATA, MachineGuid z rejestru i safeStorage przez DPAPI. | XDG, skrót oparty na /etc/machine-id, protokół brokera i podpis Ed25519. |

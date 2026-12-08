@@ -121,7 +121,7 @@ function startCanvasBuild(doc, index, key) {
   CV.buildingFor = key;
   // what's in the editor wins over the files on disk, like Xcode's auto-saving previews
   const overrides = {};
-  for (const d of S.docs.values()) if (d.kind === 'file' && /\.swift$/i.test(d.path) && isDirty(d)) overrides[d.path.toLowerCase()] = d.model.getValue();
+  for (const d of S.docs.values()) if (d.kind === 'file' && /\.swift$/i.test(d.path) && isDirty(d)) overrides[d.path] = d.model.getValue();
   $('#cv-progress').classList.add('on');
   if (CV.shownFor !== key) canvasStatus('<div class="cv-pill">Preparing Preview…</div>', 'pill');
   else canvasStatus('');

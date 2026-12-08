@@ -134,7 +134,7 @@ function buildFolder(dir) {
   const b = path.join(dir, '.build');
   let names = [];
   try { names = fs.readdirSync(b); } catch { return null; }
-  for (const n of names.filter(n => /-windows-/.test(n)).sort()) {
+  for (const n of names.filter(n => /-linux-/.test(n)).sort()) {
     const d = path.join(b, n, 'debug');
     if (fs.existsSync(path.join(d, 'description.json'))) return d;
   }
@@ -192,7 +192,7 @@ async function lookup(url, { gitExe, env }) {
     if (hits.length !== 1) return { ok: false, error: 'Enter the URL of a Git repository, e.g. https://github.com/onevcat/Kingfisher.git' };
     url = hits[0].url;
   }
-  if (!gitExe) return { ok: false, error: 'Git is needed to download packages. Install Git for Windows (https://git-scm.com/download/win) and restart WinSwift Studio.' };
+  if (!gitExe) return { ok: false, error: 'Git is needed to download packages. Install git with apt and restart WinSwift Studio.' };
   const r = await git(gitExe, ['ls-remote', '--tags', '--heads', url], env);
   if (!r.ok) return { ok: false, error: `Couldn’t reach ${url}. Check the address and your connection.\n${r.err.trim().split('\n').slice(-2).join('\n')}` };
   const tags = [], branches = [];

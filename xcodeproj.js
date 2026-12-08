@@ -93,8 +93,8 @@ function q(v) {
   return /^[A-Za-z0-9_$/.:-]+$/.test(v) && !/\/[/*]/.test(v) ? v : '"' + v.replace(/\\/g, '\\\\').replace(/"/g, '\\"').replace(/\n/g, '\\n') + '"';
 }
 
-const norm = p => path.resolve(p).toLowerCase();
-const inside = (p, dir) => { const a = norm(p), b = norm(dir); return a === b || a.startsWith(b.endsWith('\\') ? b : b + '\\'); };
+const norm = p => path.resolve(p);
+const inside = (p, dir) => { const a = norm(p), b = norm(dir); return a === b || a.startsWith(b.endsWith(path.sep) ? b : b + path.sep); };
 
 // ------------------------------------------------------------------ loading
 

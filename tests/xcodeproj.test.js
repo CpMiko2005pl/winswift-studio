@@ -349,3 +349,17 @@ test('quoting like Xcode', () => {
   assert.equal(x.q('Łódź'), '"Łódź"');
   assert.equal(x.q('a"b'), '"a\\"b"');
 });
+
+test('classic Xcode target preserves case-distinct Swift files on Linux', { skip: process.platform !== 'linux' }, () => {
+  const root = classicProject();
+  try {
+    const dir = path.join(root, 'Demo');
+    for (const name of ['Case.swift', 'case.swift']) {
+      const file = path.join(dir, name);
+      fs.writeFileSync(file, '// fixture\n');
+      assert.equal(x.addPath(file), 'added');
+    }
+    const files = x.appSources(root).files;
+    for (const name of ['Case.swift', 'case.swift']) assert.ok(files.includes(path.join(dir, name)));
+  } finally { fs.rmSync(root, { recursive: true, force: true }); }
+});

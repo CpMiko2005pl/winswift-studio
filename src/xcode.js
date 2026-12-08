@@ -517,7 +517,7 @@ function colorComp(c) {
 }
 function colorCss(c) { const x = colorComp(c); return x ? `rgba(${Math.round(x.r * 255)},${Math.round(x.g * 255)},${Math.round(x.b * 255)},${x.a})` : 'repeating-conic-gradient(#666 0 25%, #444 0 50%) 0 0/10px 10px'; }
 function colorHex(c) { const x = colorComp(c) || { r: 1, g: 1, b: 1 }; return '#' + [x.r, x.g, x.b].map(v => Math.round(v * 255).toString(16).padStart(2, '0')).join(''); }
-function fileUrl(p) { return 'file:///' + p.replace(/\\/g, '/').split('/').map(encodeURIComponent).join('/').replace(/^([A-Za-z])%3A/, '$1:') + '?t=' + Date.now(); }
+function fileUrl(p) { return fileUri(p) + "?t=" + Date.now(); }
 const cleanErr = e => String(e.message || e).replace(/^Error invoking remote method '[^']+': (Error: )?/, '');
 
 // ======================================================================== image viewer
@@ -560,7 +560,7 @@ async function renderLocalizationSection(host, doc) {
       await api.copyLocalization(S.root, file, l);
       toast(`Created ${l}.lproj/${name}`);
     } else {
-      const target = `${group}\\${l}.lproj\\${name}`;
+      const target = `${group}/${l}.lproj/${name}`;
       const r = await api.confirm(`Remove the ${langName(l)} localization of “${name}”?`, 'The file will be moved to the Recycle Bin.', ['Remove', 'Cancel']);
       if (r !== 0) { i.checked = true; return; }
       if (norm(target) === norm(file)) { toast('Select another localization of the file to remove this one'); i.checked = true; return; }

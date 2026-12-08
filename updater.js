@@ -1,69 +1,35 @@
-// Updates from the project website: the app reads update.json (published by website/publish-update.ps1), downloads the
-// installer, checks its SHA-256 and runs it silently (/S --updated --force-run) — the installer starts the new version.
+const { pipeline } = require('stream/promises');
+const { Readable } = require('stream');
 const { app } = require('electron');
-const fs = require('fs');
-const path = require('path');
-const os = require('os');
-const crypto = require('crypto');
-const { spawn } = require('child_process');
 
-// update.json can sit on either site (uploading it to the shop's hosting by FTP works too); the newest version wins.
-// Every GitHub release also carries an update.json, so updates keep working while the website is down.
-const MANIFESTS = process.env.SWIFTCODE_UPDATE_URL ? [process.env.SWIFTCODE_UPDATE_URL]
-  : ['https://winswift.tacticalops.fun/update.json', 'https://xdecode.cyberscope.pl/update.json',
-    'https://github.com/CpMiko2005pl/winswift-studio/releases/latest/download/update.json'];
-const headers = () => ({ 'User-Agent': `WinSwift-Studio/${app.getVersion()}` });
-let downloading = null;   // AbortController of the running download
+const feed = (!app.isPackaged && process.env.WINSWIFT_LINUX_UPDATE_URL) ||
+  'https://winswift.tacticalops.fun/linux/amd64/update.json';
 
-function newer(a, b) {
-  const pa = String(a).split('.').map(Number), pb = String(b).split('.').map(Number);
-  for (let i = 0; i < 3; i++) { if ((pa[i] || 0) !== (pb[i] || 0)) return (pa[i] || 0) > (pb[i] || 0); }
-  return false;
-}
-
-const allowedUrl = u => typeof u === 'string' && (/^https:\/\//i.test(u) || (!!process.env.SWIFTCODE_UPDATE_URL && /^http:\/\/127\.0\.0\.1[:/]/i.test(u)));
-
-// installed with Setup.exe (not the ZIP or a source checkout) → the app can update itself
-function canSelfInstall() {
-  if (!app.isPackaged) return false;
-  try { return fs.readdirSync(path.dirname(process.execPath)).some(f => /^Uninstall .+\.exe$/i.test(f)); } catch { return false; }
-}
-
-async function readManifest(url) {
-  const current = app.getVersion();
-  let res;
-  try {
-    res = await fetch(`${url}${url.includes('?') ? '&' : '?'}v=${current}`, { headers: headers(), cache: 'no-store', signal: AbortSignal.timeout(10000) });
-  } catch { return { offline: true }; }
-  if (!res.ok) return { error: `HTTP ${res.status}` };
-  try {
-    const m = await res.json();
-    const version = String(m.version || '').replace(/^v/i, '');
-    return /^\d+\.\d+\.\d+$/.test(version) && allowedUrl(m.url) ? { m, version } : { error: 'bad manifest' };
-  } catch { return { error: 'bad manifest' }; }
-}
+let available = null;
 
 async function check() {
+  available = null;
   const current = app.getVersion();
-  const found = await Promise.all(MANIFESTS.map(readManifest));
-  const good = found.filter(f => f.m).sort((a, b) => (newer(a.version, b.version) ? -1 : newer(b.version, a.version) ? 1 : 0));
-  if (!good.length) return found.every(f => f.offline) ? { current, offline: true } : { current, error: found.map(f => f.error).filter(Boolean)[0] || 'no manifest' };
-  const { m, version: latest } = good[0];
-  return {
-    current, latest, available: newer(latest, current),
-    date: m.date || '', notes: m.notes || '', notesEn: m.notes_en || m.notes || '',
-    url: m.url, fallbackUrl: m.fallbackUrl, sha256: String(m.sha256 || '').toLowerCase(), size: +m.size || 0,
-    mandatory: !!m.mandatory, page: allowedUrl(m.page) ? m.page : 'https://winswift.tacticalops.fun/',
-    canInstall: canSelfInstall(),
-  };
+  try {
+    const res = await fetch(feed, { cache: 'no-store', signal: AbortSignal.timeout(10000) });
+    if (!res.ok) return { current, error: 'HTTP ' + res.status };
+    const m = await res.json();
+    const version = /^\d+\.\d+\.\d+$/.test(m.version) && m.version;
+    const url = new URL(m.url);
+    if (!version || m.channel !== 'linux-amd64' || url.protocol !== 'https:' ||
+        !url.pathname.endsWith('/winswift-studio-linux_' + version + '_amd64.deb') ||
+        !/^[a-f0-9]{64}$/.test(m.sha256)) return { current, error: 'Invalid Linux release manifest' };
+    const differences = version.split('.').map((n, i) => Number(n) - Number(current.split('.')[i]));
+    available = differences.find(n => n !== 0) > 0 ? { latest: version, url: url.href, sha256: m.sha256 } : null;
+    return { current, latest: version, available: differences.find(n => n !== 0) > 0,
+      notes: m.notes || '', notesEn: m.notes_en || '', url: url.href, sha256: m.sha256, canInstall: false };
+  } catch { return { current, offline: true }; }
 }
 
-function sha256File(file) {
-  return new Promise((resolve, reject) => {
-    const h = crypto.createHash('sha256');
-    fs.createReadStream(file).on('data', d => h.update(d)).on('end', () => resolve(h.digest('hex'))).on('error', reject);
-  });
-}
+const fs = require('fs');
+const path = require('path');
+const crypto = require('crypto');
+let downloading = null;
 
 async function fetchTo(url, file, info, onProgress, ctrl) {
   const res = await fetch(url, { headers: headers(), signal: ctrl.signal });
@@ -71,65 +37,36 @@ async function fetchTo(url, file, info, onProgress, ctrl) {
   const total = +res.headers.get('content-length') || info.size || 0;
   const tmp = file + '.part';
   const hash = crypto.createHash('sha256');
-  const out = fs.createWriteStream(tmp);
-  let writeError = null;
-  out.on('error', e => { writeError = e; });
   let received = 0, lastSent = 0;
   try {
-    for await (const chunk of res.body) {
-      if (writeError) throw writeError;
-      hash.update(chunk);
-      received += chunk.length;
-      if (!out.write(chunk)) await new Promise(r => out.once('drain', r));
-      if (Date.now() - lastSent > 150) { lastSent = Date.now(); onProgress({ received, total }); }
-    }
-    await new Promise((resolve, reject) => out.end(e => (e || writeError ? reject(e || writeError) : resolve())));
-  } catch (e) {
-    out.destroy();
-    fs.rmSync(tmp, { force: true });
-    throw e;
-  }
-  onProgress({ received, total });
-  if ((info.sha256 && hash.digest('hex') !== info.sha256) || (info.size && received !== info.size)) {
-    fs.rmSync(tmp, { force: true });
-    throw new Error('checksum');
-  }
-  fs.rmSync(file, { force: true });
-  fs.renameSync(tmp, file);
+    await pipeline(Readable.fromWeb(res.body), async function* (source) {
+      for await (const chunk of source) {
+        received += chunk.length;
+        hash.update(chunk);
+        if (Date.now() - lastSent > 150) { lastSent = Date.now(); onProgress({ received, total }); }
+        yield chunk;
+      }
+    }, fs.createWriteStream(tmp, { mode: 0o600 }), { signal: ctrl.signal });
+    if (hash.digest('hex') !== info.sha256) throw Error('checksum');
+    await fs.promises.rename(tmp, file);
+    onProgress({ received, total });
+  } finally { await fs.promises.rm(tmp, { force: true }); }
 }
 
-async function download(info, onProgress) {
-  if (downloading) return { error: 'busy' };
-  if (!info || !/^\d+\.\d+\.\d+$/.test(info.latest || '')) return { error: 'bad manifest' };
-  const dir = path.join(os.tmpdir(), 'WinSwift-Update');
-  fs.mkdirSync(dir, { recursive: true });
-  const file = path.join(dir, `WinSwift-Studio-Setup-${info.latest}.exe`);
-  try { if (info.sha256 && fs.existsSync(file) && (await sha256File(file)) === info.sha256) return { file }; } catch {}
-  let error = 'no download link';
-  for (const url of [info.url, info.fallbackUrl].filter(allowedUrl)) {
-    const ctrl = downloading = new AbortController();
-    try {
-      await fetchTo(url, file, info, onProgress, ctrl);
-      downloading = null;
-      return { file };
-    } catch (e) {
-      downloading = null;
-      if (ctrl.signal.aborted) return { error: 'cancelled' };
-      error = e.message === 'checksum' ? 'checksum' : 'network';
-    }
-  }
-  return { error };
+async function download(cache, onProgress) {
+  const info = available;
+  if (!info || downloading) return { error: 'unavailable' };
+  const ctrl = downloading = new AbortController();
+  try {
+    const dir = path.join(cache, 'updates');
+    fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
+    const file = path.join(dir, path.basename(new URL(info.url).pathname));
+    await fetchTo(info.url, file, info, onProgress, ctrl);
+    return { file };
+  } catch (error) {
+    return { error: ctrl.signal.aborted ? 'cancelled' : error.message };
+  } finally { downloading = null; }
 }
 
-function cancel() { if (downloading) downloading.abort(); }
-
-// runs the downloaded installer silently; the caller quits the app right after so the files can be replaced
-function install(file) {
-  if (!canSelfInstall() || !file || !fs.existsSync(file) || path.dirname(file) !== path.join(os.tmpdir(), 'WinSwift-Update')) return false;
-  // the restarted app inherits the installer's environment: leave our test/debug switches behind
-  const env = Object.fromEntries(Object.entries(process.env).filter(([k]) => !/^SWIFTCODE_/i.test(k)));
-  spawn(file, ['/S', '--updated', '--force-run'], { detached: true, stdio: 'ignore', env }).unref();
-  return true;
-}
-
-module.exports = { check, download, cancel, install, newer };
+const headers = () => ({ 'User-Agent': 'WinSwift-Studio-Linux/' + app.getVersion() });
+module.exports = { check, download, cancel: () => downloading?.abort() };

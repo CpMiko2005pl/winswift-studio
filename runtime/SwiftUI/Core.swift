@@ -9,9 +9,7 @@
 #if canImport(FoundationNetworking)
 @_exported import FoundationNetworking
 #endif
-#if canImport(CRT)
-import CRT
-#endif
+import Glibc
 
 // MARK: - JSON
 
@@ -415,10 +413,8 @@ var _appDisplayName: String { (_launchInfo["name"] as? String) ?? "App" }
 
 @MainActor
 func _runApp(_ makeRoot: @escaping @MainActor (_Ctx) -> [_Node]) -> Never {
-    #if canImport(CRT)
-    setvbuf(__acrt_iob_func(1), nil, _IONBF, 0)
-    setvbuf(__acrt_iob_func(2), nil, _IONBF, 0)
-    #endif
+    setvbuf(stdout, nil, _IONBF, 0)
+    setvbuf(stderr, nil, _IONBF, 0)
     // Run with the debugger: SwiftCode attaches LLDB, installs the breakpoints, then opens this gate.
     if let gate = ProcessInfo.processInfo.environment["SWIFTCODE_DEBUG_GATE"] {
         var waited = 0

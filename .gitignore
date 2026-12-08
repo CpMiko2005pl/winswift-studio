@@ -19,3 +19,5 @@ desktop.ini
 # website build output
 website/dist/
 website/preview/
+
+/build/debug-launch

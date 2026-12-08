@@ -196,7 +196,7 @@ async function onDebugStopped(ev) {
   DBG.reason = ev.reason;
   DBG.description = ev.description || ev.text || ev.reason;
   // frames without source come back as "Module.exe`mangled…": keep only real file paths
-  for (const f of DBG.frames) if (!/^[A-Za-z]:[\\/][^`]*$/.test(f.path || '')) f.path = null;
+  for (const f of DBG.frames) if (!/^\/[^`]*$/.test(f.path || '')) f.path = null;
   if (ev.reason === 'exception') {
     // a Swift trap: the runtime printed "Fatal error: …" to stderr just before it — Xcode shows that on the line
     await new Promise(r => setTimeout(r, 200));
@@ -206,7 +206,7 @@ async function onDebugStopped(ev) {
     S.lastFatal = null;
   }
   // Xcode selects the first frame that has source in the project (not a frame inside the Swift runtime)
-  const inProject = f => f.path && S.root && norm(f.path).startsWith(norm(S.root)) && !/\\\.build\\/i.test(f.path);
+  const inProject = f => f.path && S.root && norm(f.path).startsWith(norm(S.root)) && !/\/\.build\//.test(f.path);
   let idx = DBG.frames.findIndex(inProject);
   if (idx < 0) idx = DBG.frames.findIndex(f => f.path);
   DBG.frameIdx = Math.max(0, idx);

@@ -8,14 +8,14 @@ const path = require('node:path');
 function fixture() {
   const notices = [];
   const ctx = vm.createContext({
-    window: {}, setTimeout, clearTimeout, norm: p => p.toLowerCase(), docKey: p => p,
+    window: {}, URL, setTimeout, clearTimeout, norm: p => p, docKey: p => p,
     S: { docs: new Map(), tabs: [] }, $: () => null, applyDiagsToDoc() {}, refreshIssueViews() {},
     api: { on() {}, lspNotify: (method, params) => notices.push({ method, params }) }
   });
   const run = s => vm.runInContext(s, ctx);
   run(fs.readFileSync(path.join(__dirname, '../src/lsp.js'), 'utf8'));
-  const root = 'C:\\Projekt';
-  const doc = { kind: 'file', path: root + '\\Żółć.swift', text: 'bad', model: { getValue: () => doc.text, isDisposed: () => false } };
+  const root = '/Projekt';
+  const doc = { kind: 'file', path: root + '/Żółć.swift', text: 'bad', model: { getValue: () => doc.text, isDisposed: () => false } };
   ctx.S.docs.set(doc.path, doc);
   Object.assign(ctx, { doc, root });
   run('LSP.active = true; LSP.root = root; lspOpen(doc)');
@@ -50,5 +50,5 @@ test('late diagnostics during typing, after didChange, and after close/reopen', 
 
 test('sibling folders sharing a prefix are outside the workspace', () => {
   const { ctx, doc } = fixture();
-  assert.equal(ctx.lspWants({ ...doc, path: 'C:\\Projekt2\\Other.swift' }), false);
+  assert.equal(ctx.lspWants({ ...doc, path: '/Projekt2\\Other.swift' }), false);
 });

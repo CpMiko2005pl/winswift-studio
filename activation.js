@@ -9,7 +9,6 @@ const fs = require('fs');
 const path = require('path');
 const os = require('os');
 const crypto = require('crypto');
-const { execFileSync } = require('child_process');
 
 const DEV = !app.isPackaged;
 // running from source (npm start) needs no license; SWIFTCODE_LICENSE_TEST=1 turns it on for testing
@@ -41,7 +40,7 @@ const trialFile = () => path.join(dir, 'trial.json');
 
 function writeJson(file, obj) {
   const tmp = file + '.tmp';
-  fs.writeFileSync(tmp, JSON.stringify(obj));
+  fs.writeFileSync(tmp, JSON.stringify(obj), { mode: 0o600 });
   fs.renameSync(tmp, file);
 }
 const readJson = file => { try { return JSON.parse(fs.readFileSync(file, 'utf8')); } catch { return null; } };
@@ -59,8 +58,8 @@ function unprotect(rec) {
 
 function machineGuid() {
   try {
-    const out = execFileSync('reg', ['query', 'HKLM\\SOFTWARE\\Microsoft\\Cryptography', '/v', 'MachineGuid'], { encoding: 'utf8', windowsHide: true, timeout: 5000 });
-    return (/MachineGuid\s+REG_SZ\s+(\S+)/i.exec(out) || [])[1] || '';
+    const id = fs.readFileSync('/etc/machine-id', 'utf8').trim();
+    return /^[a-f0-9]{32}$/i.test(id) ? id : '';
   } catch { return ''; }
 }
 
@@ -272,8 +271,8 @@ async function checkOnline() {
 
 function init(opts) {
   notify = opts.notify || notify;
-  dir = path.join(app.getPath('userData'), DEV ? 'license-dev' : 'license');
-  fs.mkdirSync(dir, { recursive: true });
+  dir = path.join(opts.dataDir || app.getPath('userData'), DEV ? 'license-dev' : 'license');
+  fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
   deviceId = loadDeviceId();
   license = loadLicense();
   const t = readJson(trialFile());

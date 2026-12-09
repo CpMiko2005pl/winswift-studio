@@ -2016,7 +2016,10 @@ function onLspData(state, chunk) {
     const len = +m[1];
     if (state.buf.length < sep + 4 + len) return;
     let msg;
-    try { msg = JSON.parse(state.buf.slice(sep + 4, sep + 4 + len).toString('utf8')); } catch { msg = null; }
+    // SourceKit answers with real paths (macOS: /var → /private/var, symlinked folders); the editor knows the project path
+    let text = state.buf.slice(sep + 4, sep + 4 + len).toString('utf8');
+    if (state.realUri) text = text.split(state.realUri).join(state.rootUri);
+    try { msg = JSON.parse(text); } catch { msg = null; }
     state.buf = state.buf.slice(sep + 4 + len);
     if (!msg) continue;
     if (msg.id != null && !msg.method) {
@@ -2076,6 +2079,10 @@ async function lspStart(root) {
     if (lsp === state) { lsp = null; send('lsp:notification', { method: 'swiftcode/status', params: { state: 'stopped' } }); }
   });
   const rootUri = pathToFileURL(root).href;
+  try {
+    const realUri = pathToFileURL(fs.realpathSync.native(root)).href;
+    if (realUri !== rootUri) Object.assign(state, { rootUri: rootUri.replace(/\/?$/, '/'), realUri: realUri.replace(/\/?$/, '/') });
+  } catch {}
   const init = await lspRequest(state, 'initialize', {
     processId: process.pid,
     rootUri,

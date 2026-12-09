@@ -6,6 +6,7 @@ const IS_MAC = /Mac/i.test(navigator.platform || navigator.userAgent || '');
 const MOD = IS_MAC ? '⌘' : 'Ctrl+';
 const SWIFT_INSTALL_URL = IS_MAC ? 'https://www.swift.org/install/macos/' : 'https://www.swift.org/install/linux/';
 const OS_NAME = IS_MAC ? 'macOS' : 'Ubuntu Linux';
+const FILE_MANAGER = IS_MAC ? 'Finder' : 'Files';
 const MY_PC = IS_MAC ? 'My Mac' : 'My PC (Linux, x86_64)';
 if (IS_MAC) {
   document.documentElement.classList.add('mac');
@@ -426,7 +427,7 @@ $('#tabbar').addEventListener('contextmenu', async e => {
     { id: 'all', label: 'Close All Tabs' },
     { type: 'separator' },
     { id: 'reveal', label: 'Show in Project Navigator', enabled: doc?.kind === 'file' },
-    { id: 'explorer', label: 'Show in Explorer', enabled: doc?.kind === 'file' },
+    { id: 'explorer', label: 'Show in ' + FILE_MANAGER, enabled: doc?.kind === 'file' },
   ], e.clientX, e.clientY);
   if (id === 'close') closeTab(key);
   if (id === 'others') for (const k of [...S.tabs]) if (k !== key) { if (!(await closeTab(k))) break; }
@@ -947,7 +948,7 @@ $('#tree').addEventListener('contextmenu', async e => {
   const p = row?.dataset.path || S.root;
   const id = await api.popupMenu([
     { id: 'open', label: 'Open', enabled: type === 'file' || type === 'assets' },
-    { id: 'explorer', label: 'Show in Explorer' },
+    { id: 'explorer', label: 'Show in ' + FILE_MANAGER },
     { type: 'separator' },
     { id: 'newfile', label: 'New File…', accel: 'CmdOrCtrl+N' },
     { id: 'newgroup', label: 'New Group' },
@@ -1053,7 +1054,7 @@ $('#nav-filter').addEventListener('input', () => {
 });
 $('#nav-add').onclick = e => {
   const r = e.currentTarget.getBoundingClientRect();
-  api.popupMenu([{ id: 'file', label: 'New File…' }, { id: 'group', label: 'New Group' }, { type: 'separator' }, { id: 'open', label: 'Open Folder in Explorer' }], r.left, r.top - 80)
+  api.popupMenu([{ id: 'file', label: 'New File…' }, { id: 'group', label: 'New Group' }, { type: 'separator' }, { id: 'open', label: 'Open Folder in ' + FILE_MANAGER }], r.left, r.top - 80)
     .then(id => { if (id === 'file') cmdNewFile(); if (id === 'group') cmdNewGroup(); if (id === 'open' && S.root) api.openPath(S.root); });
 };
 
@@ -1770,7 +1771,7 @@ function renderInspector() {
         <label>Type</label><div class="val dim">${esc(type)}</div>
         <label>Location</label><div class="val dim">Relative to Group</div>
         <label>Full Path</label><div class="val dim" style="font-size:11px">${esc(doc.path)}</div>
-        <label></label><div><span class="insp-link" id="insp-reveal">Show in Explorer</span></div>
+        <label></label><div><span class="insp-link" id="insp-reveal">Show in ${FILE_MANAGER}</span></div>
       </div></div>
     <div class="insp-section"><h3>Text Settings</h3>
       <div class="insp-grid">
@@ -1938,7 +1939,7 @@ $('#recent-list').addEventListener('contextmenu', async e => {
   const row = e.target.closest('.recent-row');
   if (!row) return;
   const r = P.recent[+row.dataset.i];
-  const id = await api.popupMenu([{ id: 'open', label: 'Open' }, { id: 'explorer', label: 'Show in Explorer' }, { type: 'separator' }, { id: 'remove', label: 'Remove from Recent Projects' }], e.clientX, e.clientY);
+  const id = await api.popupMenu([{ id: 'open', label: 'Open' }, { id: 'explorer', label: 'Show in ' + FILE_MANAGER }, { type: 'separator' }, { id: 'remove', label: 'Remove from Recent Projects' }], e.clientX, e.clientY);
   if (id === 'open') openProject(r.path);
   if (id === 'explorer') api.reveal(r.path);
   if (id === 'remove') removeRecent(r.path);
@@ -2683,7 +2684,7 @@ $('#scheme').onclick = async e => {
     { type: 'separator' },
     { id: 'tc', label: tc?.found ? `Toolchain: Swift ${tc.version}` : 'Toolchain: not installed' },
     { id: 'refresh', label: 'Refresh Toolchain' },
-    { id: 'build-folder', label: 'Show Build Folder in Explorer' },
+    { id: 'build-folder', label: 'Show Build Folder in ' + FILE_MANAGER },
   ], r.left, r.bottom + 2);
   if (id && id.startsWith('dest:')) setSimDevice(id.slice(5));
   if (id === 'edit-scheme') showEditScheme();
@@ -2738,7 +2739,7 @@ function menuTemplate(name) {
       { id: 'save-all', label: 'Save All', accel: 'CmdOrCtrl+Alt+S', enabled: hasProj },
       { id: 'revert', label: 'Revert to Saved', enabled: isFile && isDirty(doc) },
       { type: 'separator' },
-      { id: 'reveal', label: 'Show in Explorer', enabled: isFile || hasProj },
+      { id: 'reveal', label: 'Show in ' + FILE_MANAGER, enabled: isFile || hasProj },
       { type: 'separator' },
       { id: 'quit', label: 'Exit', accel: 'Alt+F4' },
     ],
@@ -2887,7 +2888,7 @@ function menuTemplate(name) {
       { id: 'stop', label: 'Stop', accel: 'CmdOrCtrl+.', enabled: S.building || S.running },
       { type: 'separator' },
       { id: 'clean', label: 'Clean Build Folder', accel: 'CmdOrCtrl+Shift+K', enabled: hasProj },
-      { id: 'build-folder', label: 'Show Build Folder in Explorer', enabled: hasProj },
+      { id: 'build-folder', label: 'Show Build Folder in ' + FILE_MANAGER, enabled: hasProj },
       { type: 'separator' },
       { id: 'preview', label: 'Run #Preview in Simulator', enabled: hasProj },
       { label: 'Destination', enabled: hasProj, submenu: S.ios ? SIM_DEVICES.map(d => ({ id: 'dest:' + d.name, label: `${d.name} (Simulator)`, checked: S.device === d.name })) : [{ id: 'x-dest', label: MY_PC, checked: true }] },

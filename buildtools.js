@@ -22,6 +22,12 @@ function rewriteModels(src) {
 
 function rewriteForWindows(src, state) {
   let out = replaceInCode(rewriteModels(src), APPLE_IMPORTS, (_m, prefix) => prefix + 'SwiftUI');
+  // macOS: Apple's Foundation validates the key paths inside #Predicate and stops the app on key paths to stored
+  // properties of plain classes (SwiftData's real @Model makes them computed). The runtime builds the same
+  // Predicate type from an ordinary closure instead.
+  if (typeof process !== 'undefined' && process.platform === 'darwin') {
+    out = replaceInCode(out, /#Predicate\s*(?:<\s*([\w.]+)\s*>)?(?=\s*\{)/g, (_m, type) => type ? `_wsPredicate(${type}.self)` : '_wsPredicate()');
+  }
   // no Objective-C runtime: #selector(Foo.bar) becomes a plain Selector value
   out = replaceInCode(out, /#selector\(\s*([^()]*(?:\([^()]*\))?[^()]*)\)/g, (_m, s) => `Selector("${s.replace(/"/g, '')}")`);
   // …and the attributes go, replaced by spaces so lines and columns of the issues stay where they were

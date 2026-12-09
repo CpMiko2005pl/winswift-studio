@@ -92,16 +92,16 @@ jobs:
         run: |
           app="dist-mac/mac-arm64/WinSwift Studio.app"
           codesign --verify --deep --strict --verbose=2 "$app"
-          set +e
-          ls "$app/Contents/Resources/app" | head -30
-          plutil -p "$app/Contents/Info.plist" | grep -E 'CFBundleExecutable|LSMinimumSystemVersion|ElectronAsar' || true
-          ELECTRON_ENABLE_LOGGING=1 SWIFTCODE_DEBUG=1 SWIFTCODE_SHOT="$RUNNER_TEMP/packaged-app.png" SWIFTCODE_SHOT_QUIT=1 SWIFTCODE_SHOT_DELAY=9000 \
-            perl -e 'alarm shift; exec @ARGV' 120 "$app/Contents/MacOS/WinSwift Studio" 2>&1 | tail -40
-          echo "exit=${PIPESTATUS[0]}"
-          "$app/Contents/MacOS/WinSwift Studio" --enable-logging=stderr --v=0 2>&1 | head -60 &
-          sleep 20; ps aux | grep -i 'WinSwift' | grep -v grep | head; ls -la ~/Library/Logs/DiagnosticReports 2>/dev/null | tail -5
-          set -e
-          ls -la "$RUNNER_TEMP"/packaged-app.png
+          "$app/Contents/MacOS/WinSwift Studio" > "$RUNNER_TEMP/packaged.log" 2>&1 &
+          pid=$!
+          sleep 25
+          screencapture -x "$RUNNER_TEMP/packaged-app.png" || true
+          # the main process and its renderer must still be running
+          ps -p $pid > /dev/null
+          pgrep -f 'WinSwift Studio Helper \(Renderer\)' > /dev/null
+          kill $pid; sleep 2; pkill -f 'WinSwift Studio' || true
+          tail -20 "$RUNNER_TEMP/packaged.log"
+          echo "packaged app runs"
       - uses: actions/upload-artifact@v4
         with:
           name: mac-packages

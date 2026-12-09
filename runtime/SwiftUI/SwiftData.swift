@@ -78,6 +78,27 @@ public struct Query<M: PersistentModel>: _DynamicProperty {
     public func _install(key: String, ctx: _Ctx) { location.context = ctx.env.modelContext }
 }
 
+#if canImport(Darwin)
+/// macOS: `#Predicate<Row> { $0.visible }` is built as `_wsPredicate(Row.self) { $0.visible }` (see buildtools.js)
+public struct _WSClosurePredicate<T>: StandardPredicateExpression, @unchecked Sendable {
+    public typealias Output = Bool
+    let variable: PredicateExpressions.Variable<T>
+    let test: (T) -> Bool
+    public func evaluate(_ bindings: PredicateBindings) throws -> Bool { test(try variable.evaluate(bindings)) }
+    public init(from decoder: Decoder) throws {
+        throw DecodingError.dataCorrupted(.init(codingPath: [], debugDescription: "WinSwift predicates are not decodable"))
+    }
+    public func encode(to encoder: Encoder) throws {
+        throw EncodingError.invalidValue(0, .init(codingPath: [], debugDescription: "WinSwift predicates are not encodable"))
+    }
+    init(variable: PredicateExpressions.Variable<T>, test: @escaping (T) -> Bool) { self.variable = variable; self.test = test }
+}
+
+public func _wsPredicate<T>(_ type: T.Type = T.self, _ test: @escaping (T) -> Bool) -> Predicate<T> {
+    Predicate<T>({ v in _WSClosurePredicate(variable: v, test: test) })
+}
+#endif
+
 private func containerContext(_ ctx: _Ctx, _ inMemory: Bool) -> _Ctx {
     let child = ctx.child("modelContainer")
     let context = ctx.graph.box(child.path + (inMemory ? "~memory" : "~disk")) {

@@ -1,0 +1,40 @@
+{
+  "appId": "fun.tacticalops.winswift.studio",
+  "productName": "WinSwift Studio",
+  "copyright": "WinSwift Studio contributors. Not affiliated with Apple Inc.",
+  "extraMetadata": { "name": "winswift-studio-mac", "productName": "WinSwift Studio", "description": "Swift and SwiftUI development studio for macOS" },
+  "asar": false,
+  "directories": { "output": "dist-mac", "buildResources": "build" },
+  "files": [
+    "*.js", "package.json", "LICENSE",
+    "src/**", "runtime/**",
+    "build/icon.png", "build/debug-launch",
+    "!electron-builder.*", "!tests/**", "!docs/**", "!website/**", "!scripts/**", "!packaging/**",
+    "!node_modules/monaco-editor/{esm,dev,min-maps}/**",
+    "!node_modules/lucide-static/{font,sprite.svg}/**"
+  ],
+  "afterPack": "scripts/after-pack-mac.js",
+  "mac": {
+    "category": "public.app-category.developer-tools",
+    "icon": "build/icon-1024.png",
+    "target": ["dmg", "zip"],
+    "identity": null,
+    "hardenedRuntime": false,
+    "gatekeeperAssess": false,
+    "minimumSystemVersion": "14.0",
+    "artifactName": "WinSwift-Studio-${version}-mac-${arch}.${ext}",
+    "fileAssociations": [
+      { "ext": "swift", "name": "Swift Source", "role": "Editor" },
+      { "ext": "xcodeproj", "name": "Xcode Project", "role": "Editor", "isPackage": true }
+    ]
+  },
+  "dmg": {
+    "title": "WinSwift Studio ${version}",
+    "artifactName": "WinSwift-Studio-${version}-mac-${arch}.${ext}",
+    "contents": [
+      { "x": 150, "y": 190, "type": "file" },
+      { "x": 390, "y": 190, "type": "link", "path": "/Applications" }
+    ],
+    "window": { "width": 540, "height": 380 }
+  }
+}

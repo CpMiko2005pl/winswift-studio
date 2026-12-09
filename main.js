@@ -19,20 +19,27 @@ const IGNORED_DIRS = new Set(['.build', '.git', '.swiftpm', 'node_modules', '.vs
 // Xcode's own project files: hidden from the navigator like Xcode does, and never searched for sources
 const ignoredEntry = name => name.startsWith('.') || IGNORED_DIRS.has(name) || /\.(xcodeproj|xcworkspace)$/i.test(name);
 
-app.setName('WinSwift Studio for Linux');
+// One code base for Ubuntu and macOS: both are POSIX, the differences are the toolchain location (Xcode / Command
+// Line Tools on a Mac), the deployment target and where app data lives.
+const IS_MAC = process.platform === 'darwin';
+const PRODUCT = IS_MAC ? 'WinSwift Studio' : 'WinSwift Studio for Linux';
+app.setName(PRODUCT);
 function xdgDir(variable, fallback) {
   const value = process.env[variable];
   const base = value && path.isAbsolute(value) ? value : path.join(os.homedir(), fallback);
   return path.join(base, 'winswift-studio-linux');
 }
+/** ~/Library/<kind>/WinSwift Studio — the macOS homes of settings, data and caches. */
+const macDir = kind => path.join(os.homedir(), 'Library', kind, 'WinSwift Studio');
 const testDir = !app.isPackaged && process.env.SWIFTCODE_DEBUG && process.env.WINSWIFT_TEST_DIR;
-const cacheDir = testDir || xdgDir('XDG_CACHE_HOME', '.cache');
-const dataDir = testDir || xdgDir('XDG_DATA_HOME', '.local/share');
-app.setPath('userData', testDir || xdgDir('XDG_CONFIG_HOME', '.config'));
+const cacheDir = testDir || (IS_MAC ? macDir('Caches') : xdgDir('XDG_CACHE_HOME', '.cache'));
+const dataDir = testDir || (IS_MAC ? path.join(macDir('Application Support'), 'Data') : xdgDir('XDG_DATA_HOME', '.local/share'));
+app.setPath('userData', testDir || (IS_MAC ? macDir('Application Support') : xdgDir('XDG_CONFIG_HOME', '.config')));
 app.setPath('sessionData', cacheDir);
 
 let win = null;
-let toolEnv = null;          // process env refreshed from the registry (new installs show up without a reboot)
+let pendingOpen = null;      // macOS: a file opened from Finder before the window was ready
+let toolEnv = null;         // process env refreshed from the registry (new installs show up without a reboot)
 let job = null;              // { proc, kind: 'build' | 'run' }
 let watcher = null;
 
@@ -57,16 +64,52 @@ function saveState(patch) {
 
 function safeReaddir(p) { try { return fs.readdirSync(p); } catch { return []; } }
 
+/**
+ * macOS: the active developer directory (Xcode or the Command Line Tools), or null when neither is installed.
+ * The /usr/bin/swiftc shim would otherwise pop up Apple's "install the command line developer tools" dialog.
+ */
+let macDev = null;
+function macDeveloperDir() {
+  const { execFileSync } = require('child_process');
+  const run = (cmd, args) => { try { return execFileSync(cmd, args, { encoding: 'utf8', timeout: 15000, stdio: ['ignore', 'pipe', 'ignore'] }).trim(); } catch { return ''; } };
+  const dir = run('/usr/bin/xcode-select', ['-p']);
+  if (!dir || !fs.existsSync(dir)) return null;
+  const sdk = process.env.SDKROOT || run('/usr/bin/xcrun', ['--sdk', 'macosx', '--show-sdk-path']);
+  const version = run('/usr/bin/sw_vers', ['-productVersion']);
+  return { dir, sdk: sdk && fs.existsSync(sdk) ? sdk : null, os: version };
+}
+
+/** Swift on a Mac builds for this Mac (Observation needs macOS 14, so never lower). Empty on Linux. */
+function macTarget() {
+  if (!IS_MAC) return [];
+  const major = Math.max(14, parseInt((macDev && macDev.os) || '14', 10) || 14);
+  return ['-target', `${process.arch === 'arm64' ? 'arm64' : 'x86_64'}-apple-macos${major}.0`];
+}
+
 function refreshEnv() {
-  const dirs = [...(process.env.PATH || '').split(path.delimiter),
-    path.join(process.env.SWIFTLY_HOME_DIR || path.join(os.homedir(), '.local/share/swiftly'), 'bin'),
-    '/opt/swift/usr/bin', '/usr/local/swift/usr/bin', '/usr/bin'];
+  let dirs;
+  if (IS_MAC) {
+    macDev = macDeveloperDir();
+    // apps started from Finder get a bare PATH; the real toolchain binaries come before the xcrun shims in /usr/bin
+    const dev = macDev ? [path.join(macDev.dir, 'Toolchains', 'XcodeDefault.xctoolchain', 'usr', 'bin'), path.join(macDev.dir, 'usr', 'bin')] : [];
+    dirs = [...dev, ...(process.env.PATH || '').split(path.delimiter),
+      path.join(os.homedir(), '.swiftly', 'bin'), '/opt/homebrew/bin', '/usr/local/bin', '/usr/bin', '/bin', '/usr/sbin', '/sbin'];
+  } else {
+    dirs = [...(process.env.PATH || '').split(path.delimiter),
+      path.join(process.env.SWIFTLY_HOME_DIR || path.join(os.homedir(), '.local/share/swiftly'), 'bin'),
+      '/opt/swift/usr/bin', '/usr/local/swift/usr/bin', '/usr/bin'];
+  }
   toolEnv = { ...process.env, PATH: [...new Set(dirs.filter(p => path.isAbsolute(p)))].join(path.delimiter) };
+  if (IS_MAC && macDev && macDev.sdk && !toolEnv.SDKROOT) toolEnv.SDKROOT = macDev.sdk;
   return toolEnv;
 }
 
+// xcrun shims in /usr/bin that must not run without a developer directory (they open Apple's install dialog)
+const MAC_SHIMS = new Set(['swift', 'swiftc', 'sourcekit-lsp', 'lldb', 'lldb-dap', 'git', 'clang', 'cc']);
+
 function findOnPath(exe) {
   for (const dir of toolEnv.PATH.split(path.delimiter)) {
+    if (IS_MAC && !macDev && MAC_SHIMS.has(exe) && dir === '/usr/bin') continue;
     const p = path.join(dir, exe);
     try {
       fs.accessSync(p, fs.constants.X_OK);
@@ -628,7 +671,11 @@ function moduleName(name) {
 // #sourceLocation keeps every diagnostic pointing at the user's real file and line.
 // The prelude also holds the program at the start while the debugger attaches and installs breakpoints
 // (SwiftCode then creates the gate file named by SWIFTCODE_DEBUG_GATE).
-const PRELUDE = `import Glibc
+const PRELUDE = `#if canImport(Glibc)
+import Glibc
+#else
+import Darwin
+#endif
 _ = setvbuf(stdout, nil, _IONBF, 0)
 _ = setvbuf(stderr, nil, _IONBF, 0)
 if let __gate = getenv("SWIFTCODE_DEBUG_GATE") { var __n = 0; while __n < 1000 { if let __f = fopen(__gate, "r") { fclose(__f); break }; usleep(10000); __n += 1 } }
@@ -686,7 +733,7 @@ async function ensureStubModules(dir) {
   if (!fs.existsSync(stub)) await fsp.writeFile(stub, '@_exported import SwiftUI\n');
   for (const m of APPLE_STUB_MODULES) {
     if (fs.existsSync(path.join(dir, `${m}.swiftmodule`))) continue;
-    const result = await quietTool(swiftc, ['-parse-as-library', '-module-name', m, '-swift-version', '5', '-I', dir,
+    const result = await quietTool(swiftc, [...macTarget(), '-parse-as-library', '-module-name', m, '-swift-version', '5', '-I', dir,
       '-emit-module', '-emit-module-path', path.join(dir, `${m}.swiftmodule`), stub], dir);
     if (result.code !== 0) throw Error(result.output || 'Could not prepare module ' + m);
   }
@@ -698,9 +745,9 @@ async function ensureSwiftUIRuntime(swiftVersion, { silent = false } = {}) {
   if (fs.existsSync(path.join(dir, 'libSwiftUI.a')) && fs.existsSync(path.join(dir, 'SwiftUI.swiftmodule'))) return dir;
   runtimeBuild = (async () => {
     await fsp.mkdir(dir, { recursive: true });
-    if (!silent) ev('log', { text: 'Building SwiftUI for Linux runtime (first build only, takes a minute)…' });
+    if (!silent) ev('log', { text: `Building the WinSwift SwiftUI runtime for ${IS_MAC ? 'macOS' : 'Linux'} (first build only, takes a minute)…` });
     ev('phase', { text: 'Preparing SwiftUI' });
-    const args = [
+    const args = [...macTarget(),
       '-parse-as-library', '-module-name', 'SwiftUI', '-swift-version', '5', '-diagnostic-style=llvm',
       '-emit-module', '-emit-module-path', path.join(dir, 'SwiftUI.swiftmodule'),
       '-emit-library', '-static', '-whole-module-optimization', '-o', path.join(dir, 'libSwiftUI.a'), ...files,
@@ -726,7 +773,7 @@ async function buildSwiftUIProject(root, files, swiftVersion, preview, opts = {}
   const quiet = !!opts.quiet;    // canvas previews build in the background without touching the build log or issues
   const rt = await ensureSwiftUIRuntime(swiftVersion, { silent: quiet });
   if (!rt) {
-    const message = 'Could not build the SwiftUI for Linux runtime (see the build log).';
+    const message = 'Could not build the WinSwift SwiftUI runtime (see the build log).';
     if (quiet) return { ok: false, errors: [{ message }] };
     ev('diag', { file: null, line: 0, col: 0, severity: 'error', message });
     return { ok: false };
@@ -791,7 +838,7 @@ async function buildSwiftUIProject(root, files, swiftVersion, preview, opts = {}
     inputs.push(path.join(srcDir, '__SwiftCodeEntry.swift'));
   }
   const exe = path.join(outDir, moduleName(name) + (preview ? (quiet ? '-Canvas' : '-Preview') : ''));
-  const args = [...(quiet ? ['-Onone'] : configFlags(root)), '-diagnostic-style=llvm', '-swift-version', '5', '-enable-bare-slash-regex',
+  const args = [...macTarget(), ...(quiet ? ['-Onone'] : configFlags(root)), '-diagnostic-style=llvm', '-swift-version', '5', '-enable-bare-slash-regex',
     '-I', rt, '-L', rt, '-lSwiftUI', ...packs.args, '-module-name', moduleName(name), '-o', exe];
   if (!hasMain) args.push('-parse-as-library');
   args.push(...inputs);
@@ -864,13 +911,14 @@ async function ensurePackages(root, rt, { quiet = false, build = true } = {}) {
   if (done && done.stamp === stamp && fs.existsSync(done.lib)) return { args: argsOf(done), stamp };
   if (!build) return { args: [], stamp: '', missing: true };
   if (!gitExe() && used.some(pk => pk.kind === 'remote' && !pkgs.compatFor(pk.url))) {
-    return { error: 'Git is needed to download Swift packages. Install git with apt, then build again.' };
+    return { error: IS_MAC ? 'Git is needed to download Swift packages. Install the Xcode Command Line Tools (xcode-select --install), then build again.'
+      : 'Git is needed to download Swift packages. Install git with apt, then build again.' };
   }
   const dir = packagesDir(root);
   await fsp.mkdir(path.join(dir, 'Sources', pkgs.WRAPPER), { recursive: true });
   await fsp.writeFile(path.join(dir, 'Package.swift'), manifest);
   await fsp.writeFile(path.join(dir, 'Sources', pkgs.WRAPPER, 'Packages.swift'), '// Generated by WinSwift Studio: links the app’s Swift package products.\n');
-  const args = ['build', '--product', pkgs.WRAPPER, '-Xswiftc', '-I', '-Xswiftc', rt];
+  const args = ['build', '--product', pkgs.WRAPPER, '-Xswiftc', '-I', '-Xswiftc', rt, ...macTarget().flatMap(a => ['-Xswiftc', a])];
   const names = used.map(pk => pk.kind === 'remote' ? pkgs.repoName(pk.url) : path.basename(pk.path)).join(', ');
   if (!quiet) {
     ev('phase', { text: 'Building Swift packages' });
@@ -1149,7 +1197,7 @@ async function buildFolderProject(root, swiftVersion, preview) {
       inputs.push(f);
     }
   }
-  const args = [...configFlags(root), '-diagnostic-style=llvm', '-module-name', moduleName(name), '-o', exe];
+  const args = [...macTarget(), ...configFlags(root), '-diagnostic-style=llvm', '-module-name', moduleName(name), '-o', exe];
   if (!entry && hasMainAttr) args.push('-parse-as-library');
   args.push(...inputs);
   const swiftc = findOnPath('swiftc');
@@ -1174,7 +1222,7 @@ async function newestPackageExe(root, release = false) {
       for (const f of safeReaddir(dir)) {
         const p = path.join(dir, f);
         const stat = fs.statSync(p);
-        if (!stat.isFile() || !(stat.mode & 0o111) || f.includes('.so')) continue;
+        if (!stat.isFile() || !(stat.mode & 0o111) || f.includes('.so') || f.endsWith('.dylib')) continue;
         const t = stat.mtimeMs;
         if (!best || t > best.t) best = { p, t };
       }
@@ -1911,7 +1959,7 @@ async function writeCompileDatabase(root, inputs) {
   const dir = path.join(root, '.build', 'swiftcode');
   await fsp.mkdir(dir, { recursive: true });
   xcode.ensureBuildIgnore(root);
-  const args = [findOnPath('swiftc') || 'swiftc', '-module-name', moduleName(path.basename(root))];
+  const args = [findOnPath('swiftc') || 'swiftc', ...macTarget(), ...(IS_MAC && toolEnv.SDKROOT ? ['-sdk', toolEnv.SDKROOT] : []), '-module-name', moduleName(path.basename(root))];
   if (ui) {
     const tc = await toolchainInfo();
     const rt = await ensureSwiftUIRuntime(tc.version, { silent: true });
@@ -2455,7 +2503,14 @@ function registerIpc() {
   ipcMain.handle('app:devtools', () => win.webContents.toggleDevTools());
   ipcMain.handle('app:fullscreen', () => win.setFullScreen(!win.isFullScreen()));
   ipcMain.handle('app:version', () => app.getVersion());
-  ipcMain.handle('toolchain:install', () => shell.openExternal('https://www.swift.org/install/linux/'));
+  ipcMain.handle('toolchain:install', () => {
+    if (!IS_MAC) return shell.openExternal('https://www.swift.org/install/linux/');
+    // Apple's own installer for the Command Line Tools (swiftc, SourceKit-LSP, LLDB, git); Xcode works too
+    const p = spawn('/usr/bin/xcode-select', ['--install'], { stdio: 'ignore' });
+    p.on('error', () => shell.openExternal('https://www.swift.org/install/macos/'));
+    p.on('close', code => { if (code !== 0) shell.openExternal('https://www.swift.org/install/macos/'); });
+  });
+  ipcMain.handle('app:platform', () => process.platform);
   // updates: update.json on the website (updater.js) — download with progress, then a silent install that restarts the app
   ipcMain.handle('update:check', () => updater.check());
   ipcMain.handle('update:download', () => updater.download(cacheDir, p => send('update:progress', p)));
@@ -2464,7 +2519,7 @@ function registerIpc() {
   ipcMain.handle('license:activate', (_e, input) => license.activate(input));
   ipcMain.handle('license:deactivate', () => license.deactivate());
   ipcMain.handle('license:check', () => license.checkOnline());
-  ipcMain.handle('app:initialPath', () => openTarget(initialPath()));
+  ipcMain.handle('app:initialPath', () => { const p = initialPath() || pendingOpen; pendingOpen = null; return openTarget(p); });
   ipcMain.handle('app:eval', (_e, js) => (process.env.SWIFTCODE_DEBUG ? js : null));
   ipcMain.handle('app:quit', () => app.quit());
 }
@@ -2481,11 +2536,12 @@ function createWindow() {
     minWidth: 900,
     minHeight: 560,
     show: false,
-    title: 'WinSwift Studio for Linux',
+    title: PRODUCT,
     backgroundColor: '#1f1f24',
     icon: path.join(__dirname, 'build', 'icon.png'),
-    titleBarStyle: 'hidden',
-    titleBarOverlay: { color: '#2b2b2f', symbolColor: '#d6d6d8', height: 52 },
+    // macOS: Xcode-like toolbar with the traffic lights inside it; Linux: window controls drawn over the toolbar
+    ...(IS_MAC ? { titleBarStyle: 'hiddenInset', trafficLightPosition: { x: 16, y: 18 } }
+      : { titleBarStyle: 'hidden', titleBarOverlay: { color: '#2b2b2f', symbolColor: '#d6d6d8', height: 52 } }),
     webPreferences: {
       preload: path.join(__dirname, 'preload.js'),
       contextIsolation: true,
@@ -2582,7 +2638,27 @@ if (secondInstance) {
   });
 }
 
-Menu.setApplicationMenu(null);
+if (IS_MAC) {
+  // The IDE draws its own Xcode-style menus. macOS still needs an application menu: without the Edit roles
+  // ⌘C/⌘V/⌘X/⌘A do nothing in text fields, and the app menu gives ⌘Q/⌘H like every Mac app.
+  // ⌘W stays with the IDE (Close Tab), so the Window menu only minimizes and zooms.
+  Menu.setApplicationMenu(Menu.buildFromTemplate([
+    { role: 'appMenu' },
+    { label: 'Edit', submenu: [{ role: 'undo' }, { role: 'redo' }, { type: 'separator' }, { role: 'cut' }, { role: 'copy' }, { role: 'paste' }, { role: 'selectAll' }] },
+    { label: 'Window', submenu: [{ role: 'minimize' }, { role: 'zoom' }, { type: 'separator' }, { role: 'front' }] },
+  ]));
+  // a project or file dropped on the Dock icon or opened from Finder
+  app.on('open-file', (e, p) => {
+    e.preventDefault();
+    const target = openTarget(p);
+    if (!target) return;
+    if (win && !win.isDestroyed() && !win.webContents.isLoading()) { win.show(); send('app:openPath', target); }
+    else pendingOpen = p;
+  });
+  app.on('activate', () => { if (win && !win.isDestroyed()) win.show(); });
+} else {
+  Menu.setApplicationMenu(null);
+}
 app.setDesktopName?.('local.winswift.studio.linux.desktop');
 // The transparent simulator window makes Chromium think the IDE window is occluded and it stops painting it.
 app.commandLine.appendSwitch('disable-features', 'CalculateNativeWinOcclusion');

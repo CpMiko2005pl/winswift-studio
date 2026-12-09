@@ -57,6 +57,14 @@ function unprotect(rec) {
 // ------------------------------------------------------------------ device
 
 function machineGuid() {
+  if (process.platform === 'darwin') {
+    // the Mac's hardware UUID (the one System Information shows), without dashes
+    try {
+      const out = require('child_process').execFileSync('/usr/sbin/ioreg', ['-rd1', '-c', 'IOPlatformExpertDevice'], { encoding: 'utf8', timeout: 10000 });
+      const m = /"IOPlatformUUID"\s*=\s*"([0-9A-Fa-f-]{36})"/.exec(out);
+      return m ? m[1].replace(/-/g, '').toLowerCase() : '';
+    } catch { return ''; }
+  }
   try {
     const id = fs.readFileSync('/etc/machine-id', 'utf8').trim();
     return /^[a-f0-9]{32}$/i.test(id) ? id : '';

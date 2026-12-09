@@ -1,6 +1,22 @@
 'use strict';
 
 const $ = s => document.querySelector(s);
+// macOS: ⌘ is the command key (shortcuts keep their internal "Ctrl+…" names), the toolbar leaves room for the traffic lights
+const IS_MAC = /Mac/i.test(navigator.platform || navigator.userAgent || '');
+const MOD = IS_MAC ? '⌘' : 'Ctrl+';
+const SWIFT_INSTALL_URL = IS_MAC ? 'https://www.swift.org/install/macos/' : 'https://www.swift.org/install/linux/';
+const OS_NAME = IS_MAC ? 'macOS' : 'Ubuntu Linux';
+const MY_PC = IS_MAC ? 'My Mac' : 'My PC (Linux, x86_64)';
+if (IS_MAC) {
+  document.documentElement.classList.add('mac');
+  const fixTitles = root => {
+    root.querySelectorAll('[title*="Ctrl+"]').forEach(el => { el.title = el.title.replace(/Ctrl\+/g, '⌘'); });
+    const tag = root.querySelector('.welcome-tagline'); if (tag) tag.textContent = 'Build iPhone apps in Swift & SwiftUI on your Mac';
+    const tab = root.querySelector('#platform-tabs [data-platform=windows]'); if (tab) tab.textContent = 'macOS';
+  };
+  document.addEventListener('DOMContentLoaded', () => fixTitles(document));
+  if (document.readyState !== 'loading') fixTitles(document);
+}
 const $$ = s => [...document.querySelectorAll(s)];
 const appEl = $('#app');
 // `api` is the global exposed by preload.js
@@ -1950,7 +1966,7 @@ async function updateToolchainLabel(refresh) {
 }
 
 $('#tc-close').onclick = () => hideOverlay('toolchain-sheet');
-$('#tc-download').onclick = () => api.openExternal('https://www.swift.org/install/linux/');
+$('#tc-download').onclick = () => (IS_MAC ? api.installToolchain() : api.openExternal(SWIFT_INSTALL_URL));
 $('#tc-retry').onclick = async () => {
   await updateToolchainLabel(true);
   if (S.toolchain.found) { hideOverlay('toolchain-sheet'); toast(`Found Swift ${S.toolchain.version}`); setStatus(S.root ? 'ready' : 'none'); }
@@ -1969,7 +1985,7 @@ $('#tc-install').onclick = async () => {
       clearInterval(S.tcPoll);
       await updateToolchainLabel(true);
       hideOverlay('toolchain-sheet');
-      toast(`Swift ${tc.version} is ready — press Ctrl+R to run`, 5000);
+      toast(`Swift ${tc.version} is ready — press ${MOD}R to run`, 5000);
       setStatus(S.root ? 'ready' : 'none');
     }
   }, 10000);
@@ -2181,7 +2197,9 @@ function showUpdateSheet() {
   const u = S.update;
   if (!u) return;
   $('#upd-title').textContent = L(`Dostępna jest wersja ${u.latest}`, `WinSwift Studio ${u.latest} is available`);
-  $('#upd-sub').textContent = L('Pobierz pakiet .deb, a następnie zainstaluj go menedżerem pakietów Ubuntu.', 'Download the .deb and install it with the Ubuntu package manager.');
+  $('#upd-sub').textContent = IS_MAC
+    ? L('Pobierz obraz .dmg i przeciągnij nową wersję do Aplikacji (zastąp starą).', 'Download the .dmg and drag the new version to Applications (replace the old one).')
+    : L('Pobierz pakiet .deb, a następnie zainstaluj go menedżerem pakietów Ubuntu.', 'Download the .deb and install it with the Ubuntu package manager.');
   $('#upd-notes').textContent = (PL ? u.notes : u.notesEn) || '';
   $('#upd-progress').hidden = !S.updDownloading;
   $('#upd-error').textContent = '';
@@ -2222,7 +2240,8 @@ $('#upd-go').onclick = async () => {
       : L('Pobieranie nie powiodło się. Sprawdź internet i spróbuj ponownie.', 'The download failed. Check your internet connection and try again.');
     return;
   }
-  api.reveal(r.file);
+  // macOS: open the disk image so the new version can be dragged to Applications; Ubuntu: show the .deb
+  if (IS_MAC) api.openPath(r.file); else api.reveal(r.file);
   hideOverlay('update-sheet');
 };
 
@@ -2639,7 +2658,7 @@ function syncUserSnippets() {
 async function cmdAbout() {
   const v = await api.version();
   const tc = await api.toolchain();
-  $('#about-text').innerHTML = `Version ${esc(v)}<br>${tc.found ? `Swift ${esc(tc.version)}<br><span style="font-size:11px;word-break:break-all">${esc(tc.path)}</span>` : 'Swift toolchain not installed'}<br><br>Build iPhone apps in Swift and SwiftUI on Ubuntu Linux:<br>an Xcode-style IDE with an iPhone simulator, live previews and LLDB.<br><br><span style="font-size:11px">Not affiliated with Apple Inc. Xcode, Swift, SwiftUI, iPhone and iOS<br>are trademarks of Apple Inc.</span>`;
+  $('#about-text').innerHTML = `Version ${esc(v)}<br>${tc.found ? `Swift ${esc(tc.version)}<br><span style="font-size:11px;word-break:break-all">${esc(tc.path)}</span>` : 'Swift toolchain not installed'}<br><br>Build iPhone apps in Swift and SwiftUI on ${OS_NAME}:<br>an Xcode-style IDE with an iPhone simulator, live previews and LLDB.<br><br><span style="font-size:11px">Not affiliated with Apple Inc. Xcode, Swift, SwiftUI, iPhone and iOS<br>are trademarks of Apple Inc.</span>`;
   showOverlay('about');
 }
 $('#about-ok').onclick = () => hideOverlay('about');
@@ -2658,7 +2677,7 @@ $('#scheme').onclick = async e => {
     { id: 'x', label: S.name, checked: true },
     { type: 'separator' },
     ...(S.ios ? [{ id: 'x-h', label: 'iOS Simulators', enabled: false }, ...SIM_DEVICES.map(d => ({ id: 'dest:' + d.name, label: `${d.name} — iOS 18.0`, checked: S.device === d.name }))]
-      : [{ id: 'pc', label: 'My PC (Linux, x86_64)', checked: true }]),
+      : [{ id: 'pc', label: MY_PC, checked: true }]),
     { type: 'separator' },
     { id: 'edit-scheme', label: 'Edit Scheme…', accel: 'CmdOrCtrl+Shift+,' },
     { type: 'separator' },
@@ -2871,7 +2890,7 @@ function menuTemplate(name) {
       { id: 'build-folder', label: 'Show Build Folder in Explorer', enabled: hasProj },
       { type: 'separator' },
       { id: 'preview', label: 'Run #Preview in Simulator', enabled: hasProj },
-      { label: 'Destination', enabled: hasProj, submenu: S.ios ? SIM_DEVICES.map(d => ({ id: 'dest:' + d.name, label: `${d.name} (Simulator)`, checked: S.device === d.name })) : [{ id: 'x-dest', label: 'My PC (Linux, x86_64)', checked: true }] },
+      { label: 'Destination', enabled: hasProj, submenu: S.ios ? SIM_DEVICES.map(d => ({ id: 'dest:' + d.name, label: `${d.name} (Simulator)`, checked: S.device === d.name })) : [{ id: 'x-dest', label: MY_PC, checked: true }] },
       { label: 'Scheme', submenu: [
         { id: 'edit-scheme', label: 'Edit Scheme…', accel: 'CmdOrCtrl+Shift+,', enabled: hasProj },
       ] },
@@ -2914,7 +2933,7 @@ function menuTemplate(name) {
       { id: 'quick-help', label: 'Quick Help for Selected Item', accel: 'CmdOrCtrl+Shift+Alt+H', enabled: isFile },
       { type: 'separator' },
       { id: 'help-book', label: 'The Swift Programming Language' },
-      { id: 'help-windows', label: 'Swift on Linux' },
+      { id: 'help-windows', label: IS_MAC ? 'Swift on macOS' : 'Swift on Linux' },
       { id: 'help-stdlib', label: 'Swift Standard Library Reference' },
       { type: 'separator' },
       { id: 'help-keys', label: 'Keyboard Shortcuts' },
@@ -3094,7 +3113,7 @@ const COMMANDS = {
     api.openExternal(w ? `https://developer.apple.com/search/?q=${encodeURIComponent(w.word)}` : 'https://developer.apple.com/documentation/swiftui');
   },
   'help-book': () => api.openExternal('https://docs.swift.org/swift-book/documentation/the-swift-programming-language/'),
-  'help-windows': () => api.openExternal('https://www.swift.org/install/linux/'),
+  'help-windows': () => api.openExternal(SWIFT_INSTALL_URL),
   'help-stdlib': () => api.openExternal('https://developer.apple.com/documentation/swift/swift-standard-library'),
   'help-keys': showShortcuts,
   'sponsor': () => api.openExternal('https://prozlecenie.pl/?utm_source=winswift-studio&utm_medium=app'),
@@ -3177,7 +3196,7 @@ function eventKey(e) {
   else if (e.key === 'ArrowUp') k = 'Up';
   else if (e.key === 'ArrowDown') k = 'Down';
   else k = e.key.length === 1 ? e.key.toUpperCase() : e.key;
-  return [e.ctrlKey && 'Ctrl', e.shiftKey && 'Shift', e.altKey && 'Alt', k].filter(Boolean).join('+');
+  return [(IS_MAC ? e.metaKey : e.ctrlKey) && 'Ctrl', e.shiftKey && 'Shift', e.altKey && 'Alt', k].filter(Boolean).join('+');
 }
 let SHORTCUTS = null;
 function buildShortcutTable() {

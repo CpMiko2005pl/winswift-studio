@@ -2,8 +2,13 @@ const { pipeline } = require('stream/promises');
 const { Readable } = require('stream');
 const { app } = require('electron');
 
-const feed = (!app.isPackaged && process.env.WINSWIFT_LINUX_UPDATE_URL) ||
-  'https://winswift.tacticalops.fun/linux/amd64/update.json';
+// Each platform has its own channel: Ubuntu gets a .deb, a Mac a .dmg for its processor (Apple silicon or Intel).
+const IS_MAC = process.platform === 'darwin';
+const MAC_ARCH = process.arch === 'arm64' ? 'arm64' : 'x64';
+const CHANNEL = IS_MAC ? 'mac-' + MAC_ARCH : 'linux-amd64';
+const feed = (!app.isPackaged && (process.env.WINSWIFT_UPDATE_URL || process.env.WINSWIFT_LINUX_UPDATE_URL)) ||
+  (IS_MAC ? `https://winswift.tacticalops.fun/mac/${MAC_ARCH}/update.json` : 'https://winswift.tacticalops.fun/linux/amd64/update.json');
+const packageName = version => IS_MAC ? `/WinSwift-Studio-${version}-mac-${MAC_ARCH}.dmg` : `/winswift-studio-linux_${version}_amd64.deb`;
 
 let available = null;
 
@@ -16,9 +21,9 @@ async function check() {
     const m = await res.json();
     const version = /^\d+\.\d+\.\d+$/.test(m.version) && m.version;
     const url = new URL(m.url);
-    if (!version || m.channel !== 'linux-amd64' || url.protocol !== 'https:' ||
-        !url.pathname.endsWith('/winswift-studio-linux_' + version + '_amd64.deb') ||
-        !/^[a-f0-9]{64}$/.test(m.sha256)) return { current, error: 'Invalid Linux release manifest' };
+    if (!version || m.channel !== CHANNEL || url.protocol !== 'https:' ||
+        !url.pathname.endsWith(packageName(version)) ||
+        !/^[a-f0-9]{64}$/.test(m.sha256)) return { current, error: 'Invalid release manifest' };
     const differences = version.split('.').map((n, i) => Number(n) - Number(current.split('.')[i]));
     available = differences.find(n => n !== 0) > 0 ? { latest: version, url: url.href, sha256: m.sha256 } : null;
     return { current, latest: version, available: differences.find(n => n !== 0) > 0,
@@ -68,5 +73,5 @@ async function download(cache, onProgress) {
   } finally { downloading = null; }
 }
 
-const headers = () => ({ 'User-Agent': 'WinSwift-Studio-Linux/' + app.getVersion() });
+const headers = () => ({ 'User-Agent': (IS_MAC ? 'WinSwift-Studio-Mac/' : 'WinSwift-Studio-Linux/') + app.getVersion() });
 module.exports = { check, download, cancel: () => downloading?.abort() };

@@ -988,3 +988,7 @@ html.light .item-row mark { background: rgba(255, 204, 0, .45); }
 #git-list, #git-output { padding: 6px 8px; white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; }
 .git-file { display: flex; justify-content: space-between; gap: 4px; }
 .git-file button { text-align: left; white-space: pre-wrap; overflow-wrap: anywhere; }
+
+/* macOS: the traffic lights sit inside the toolbar (titleBarStyle hiddenInset), no window controls on the right */
+html.mac #toolbar { padding: 0 10px 0 84px; }
+

@@ -1,0 +1,106 @@
+name: macOS
+
+on:
+  push:
+    branches: [mac]
+    tags: ['mac-v*']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  test:
+    name: Test on ${{ matrix.name }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: macos-15, name: Apple silicon }
+          - { os: macos-15-intel, name: Intel }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - name: Toolchain
+        run: |
+          sw_vers; uname -m; xcode-select -p
+          swiftc --version
+          xcrun --find sourcekit-lsp; xcrun --find lldb-dap || echo "no lldb-dap"
+      - run: npm ci
+      - run: cc -O2 -Wall -Wextra runtime/debug-launch.c -o build/debug-launch
+      - name: Unit tests
+        run: node --test tests/xcodeproj.test.js tests/rewrite.test.js tests/issues.test.js tests/source-control.test.js
+      - name: SwiftUI runtime and nine sample apps
+        run: node tests/runtime.test.js
+        env: { WINSWIFT_TEST_DIR: '${{ runner.temp }}/rt' }
+      - name: SourceKit-LSP
+        run: node tests/sourcekit.test.js
+        env: { WINSWIFT_TEST_DIR: '${{ runner.temp }}/sk' }
+      - name: IDE end to end (Monaco, SourceKit, build, simulator, Stop)
+        run: bash tests/mac-ui.sh
+        env: { WINSWIFT_TEST_DIR: '${{ runner.temp }}/ui', SHOTS: '${{ runner.temp }}/shots' }
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: screenshots-${{ matrix.os }}
+          path: |
+            ${{ runner.temp }}/shots
+            ${{ runner.temp }}/ui/ui.log
+          if-no-files-found: ignore
+
+  package:
+    name: Package .dmg
+    runs-on: macos-15
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - run: npm ci
+      - name: Debug launcher (universal)
+        run: cc -O2 -Wall -Wextra -arch arm64 -arch x86_64 runtime/debug-launch.c -o build/debug-launch
+      - name: electron-builder
+        run: npx --yes electron-builder@26 --config electron-builder.mac.json --mac --arm64 --x64 --publish never
+      - name: Update manifests and checksums
+        run: |
+          ls -la dist-mac
+          version=$(node -p "require('./package.json').version")
+          for arch in arm64 x64; do
+            f="WinSwift-Studio-$version-mac-$arch.dmg"
+            node -e '
+              const fs = require("fs"), crypto = require("crypto");
+              const [file, version, arch] = process.argv.slice(1);
+              const sha256 = crypto.createHash("sha256").update(fs.readFileSync("dist-mac/" + file)).digest("hex");
+              const url = "https://winswift.tacticalops.fun/mac/" + arch + "/" + file;
+              fs.writeFileSync("dist-mac/update-mac-" + arch + ".json", JSON.stringify({ channel: "mac-" + arch, version, url, sha256 }, null, 2) + "\n");
+            ' "$f" "$version" "$arch"
+          done
+          cd dist-mac && shasum -a 256 *.dmg *.zip > SHA256SUMS.txt && cat SHA256SUMS.txt
+      - name: Packaged app starts (screenshot)
+        run: |
+          app="dist-mac/mac-arm64/WinSwift Studio.app"
+          codesign --verify --deep --strict --verbose=2 "$app"
+          SWIFTCODE_SHOT="$RUNNER_TEMP/packaged-app.png" SWIFTCODE_SHOT_QUIT=1 SWIFTCODE_SHOT_DELAY=9000 \
+            perl -e 'alarm shift; exec @ARGV' 120 "$app/Contents/MacOS/WinSwift Studio" || true
+          ls -la "$RUNNER_TEMP"/packaged-app.png
+      - uses: actions/upload-artifact@v4
+        with:
+          name: mac-packages
+          path: |
+            dist-mac/*.dmg
+            dist-mac/*.zip
+            dist-mac/update-mac-*.json
+            dist-mac/SHA256SUMS.txt
+            ${{ runner.temp }}/packaged-app.png
+      - name: GitHub release (tags mac-v*)
+        if: startsWith(github.ref, 'refs/tags/mac-v')
+        env: { GH_TOKEN: '${{ github.token }}' }
+        run: |
+          version=$(node -p "require('./package.json').version")
+          cp "dist-mac/WinSwift-Studio-$version-mac-arm64.dmg" dist-mac/WinSwift-Studio-mac-arm64.dmg
+          cp "dist-mac/WinSwift-Studio-$version-mac-x64.dmg" dist-mac/WinSwift-Studio-mac-x64.dmg
+          gh release create "$GITHUB_REF_NAME" --latest=false --title "WinSwift Studio for Mac $version" --notes-file docs/release-mac.md \
+            dist-mac/*.dmg dist-mac/*.zip dist-mac/update-mac-*.json dist-mac/SHA256SUMS.txt

@@ -9,7 +9,11 @@
 #if canImport(FoundationNetworking)
 @_exported import FoundationNetworking
 #endif
+#if canImport(Glibc)
 import Glibc
+#elseif canImport(Darwin)
+import Darwin
+#endif
 
 // MARK: - JSON
 

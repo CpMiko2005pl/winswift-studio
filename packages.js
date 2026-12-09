@@ -134,7 +134,7 @@ function buildFolder(dir) {
   const b = path.join(dir, '.build');
   let names = [];
   try { names = fs.readdirSync(b); } catch { return null; }
-  for (const n of names.filter(n => /-linux-/.test(n)).sort()) {
+  for (const n of names.filter(n => /-linux-|-apple-macos/.test(n)).sort()) {
     const d = path.join(b, n, 'debug');
     if (fs.existsSync(path.join(d, 'description.json'))) return d;
   }

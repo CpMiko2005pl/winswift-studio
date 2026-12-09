@@ -21,3 +21,4 @@ website/dist/
 website/preview/
 
 /build/debug-launch
+dist-mac/

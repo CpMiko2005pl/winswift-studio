@@ -177,7 +177,7 @@ async function renderSettingsTab() {
       <label></label><div><button class="btn small" data-a="dd" ${S.root ? '' : 'disabled'}>Show in File Manager</button> <button class="btn small" data-a="clean" ${S.root ? '' : 'disabled'}>Delete Derived Data</button></div>
     </div>`;
     host.querySelector('[data-a=tc-refresh]').onclick = async () => { await updateToolchainLabel(true); renderSettingsTab(); };
-    host.querySelector('[data-a=tc-web]').onclick = () => api.openExternal('https://www.swift.org/install/linux/');
+    host.querySelector('[data-a=tc-web]').onclick = () => api.openExternal(SWIFT_INSTALL_URL);
     host.querySelector('[data-a=dd]').onclick = () => api.openPath(S.root + '/.build');
     host.querySelector('[data-a=clean]').onclick = () => { cleanAction(); $('#st-note').textContent = 'Derived data deleted.'; };
     return;

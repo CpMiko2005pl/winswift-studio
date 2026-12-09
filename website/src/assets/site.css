@@ -296,3 +296,7 @@ footer .legal { grid-column: 1 / -1; padding-top: 22px; border-top: 1px solid va
   *, *::before, *::after { animation: none !important; transition: none !important; scroll-behavior: auto !important; }
   .rv { opacity: 1; transform: none; }
 }
+
+#downloads { scroll-margin-top: 80px; }
+.nav .mobile-download { display: none; }
+@media (max-width: 760px) { .nav .mobile-download { display: block; } }

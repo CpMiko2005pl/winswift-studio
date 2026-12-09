@@ -121,8 +121,20 @@ function hashName(file, name, ext) {
 }
 
 async function main() {
+  const linuxDist = process.env.WINSWIFT_LINUX_DIST || path.resolve(ROOT, '..', 'WinSwift-Studio-Linux', 'dist');
+  const manifest = JSON.parse(fs.readFileSync(path.join(linuxDist, 'update.json'), 'utf8'));
+  if (manifest.channel !== 'linux-amd64' || !/^\d+\.\d+\.\d+$/.test(manifest.version)) throw Error('Invalid Ubuntu release manifest');
+  const deb = `winswift-studio-linux_${manifest.version}_amd64.deb`;
+  const LINUX_DEB = '/linux/amd64/' + deb;
+  const source = path.join(linuxDist, deb);
+  if (crypto.createHash('sha256').update(fs.readFileSync(source)).digest('hex') !== manifest.sha256) throw Error('Ubuntu package checksum mismatch');
   fs.rmSync(OUT, { recursive: true, force: true });
   for (const d of ['assets', 'img', 'fonts', 'en']) fs.mkdirSync(path.join(OUT, d), { recursive: true });
+
+  const linuxOut = path.join(OUT, 'linux', 'amd64');
+  fs.mkdirSync(linuxOut, { recursive: true });
+  fs.copyFileSync(source, path.join(linuxOut, deb));
+  fs.copyFileSync(path.join(linuxDist, 'update.json'), path.join(linuxOut, 'update.json'));
 
   const CSS = hashName(path.join(SRC, 'assets', 'site.css'), 'site', 'css');
   const JS = hashName(path.join(SRC, 'assets', 'site.js'), 'site', 'js');
@@ -247,7 +259,7 @@ async function main() {
   // pages
   const page = (file, lang) => {
     let html = fs.readFileSync(path.join(SRC, file), 'utf8');
-    const rep = { CSS, JS, LICZNIK, VERSION, SIZE, YEAR: String(new Date().getFullYear()), FAQ_HTML: faqHtml(lang), JSONLD: jsonLd(lang) };
+    const rep = { LINUX_DEB, CSS, JS, LICZNIK, VERSION, SIZE, YEAR: String(new Date().getFullYear()), FAQ_HTML: faqHtml(lang), JSONLD: jsonLd(lang) };
     html = html.replace(/\{\{(\w+)\}\}/g, (m, k) => (k in rep ? rep[k] : m));
     fs.writeFileSync(path.join(OUT, file), html);
   };

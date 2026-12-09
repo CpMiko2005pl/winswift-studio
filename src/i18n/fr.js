@@ -343,7 +343,7 @@ i18nAdd('fr', {
 1034: "Le SDK macOS avec Foundation est introuvable. Réinstallez les Xcode Command Line Tools.",
 1035: "En attente de l’installateur d’Apple…",
 1036: "Ce système ne peut pas demander le mot de passe (pkexec manque). Installez les paquets dans un terminal : sudo apt-get install {0}",
-1037: "Espace disque insuffisant : Swift a besoin d’environ 6 Go. Libérez encore environ {0} Go et réessayez.",
+1037: "Espace disque insuffisant — il faut encore environ {0} Go. Libérez de l’espace et réessayez.",
 1038: "ou",
 1039: "Téléchargez le .dmg et faites glisser la nouvelle version dans Applications (remplacez l’ancienne).",
 1040: "Téléchargez le paquet .deb et installez-le avec le gestionnaire de paquets d’Ubuntu.",

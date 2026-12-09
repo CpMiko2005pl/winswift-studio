@@ -71,7 +71,7 @@ function renderSetup() {
       <div class="su-line"><b>${esc(SETUP_NAMES[p.id]())}</b><span class="su-st">${esc(setupPartStatus(p))}</span></div>
       <div class="upd-bar"><div style="width:${p.state === 'skip' ? 100 : p.pct}%"></div></div>
       <div class="su-note">${esc(p.state === 'error' ? p.error === 'uac' ? L('Nie udzielono zgody administratora (UAC).', 'Administrator consent (UAC) was not given.') : p.error === 'auth' ? L('Nie podano hasła administratora — instalacja pakietów się nie odbyła.', 'The administrator password was not given — the packages were not installed.')
-      : /^space:/.test(p.error) ? L(`Za mało miejsca na dysku: Swift potrzebuje około 6 GB. Zwolnij jeszcze około ${p.error.slice(6)} GB i spróbuj ponownie.`, `Not enough disk space: Swift needs about 6 GB. Free about ${p.error.slice(6)} GB more and try again.`)
+      : /^space:/.test(p.error) ? L(`Za mało miejsca na dysku — brakuje około ${p.error.slice(6)} GB. Zwolnij miejsce i spróbuj ponownie.`, `Not enough disk space — about ${p.error.slice(6)} GB more is needed. Free some space and try again.`)
       : /^nopkexec:/.test(p.error) ? L(`Ten system nie może zapytać o hasło (brak pkexec). Zainstaluj pakiety w terminalu: sudo apt-get install ${p.error.slice(9)}`, `This system cannot ask for the password (pkexec is missing). Install the packages in a terminal: sudo apt-get install ${p.error.slice(9)}`) : p.error : p.text || SETUP_NOTES[p.id]())}</div>
     </div>`).join('');
   box.innerHTML = `

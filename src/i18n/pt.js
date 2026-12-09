@@ -343,7 +343,7 @@ i18nAdd('pt', {
 1034: "SDK do macOS com Foundation não encontrado. Reinstale as Xcode Command Line Tools.",
 1035: "Aguardando o instalador da Apple…",
 1036: "Este sistema não pode pedir a senha (falta o pkexec). Instale os pacotes em um terminal: sudo apt-get install {0}",
-1037: "Espaço em disco insuficiente: o Swift precisa de cerca de 6 GB. Libere mais cerca de {0} GB e tente novamente.",
+1037: "Espaço em disco insuficiente — são necessários mais cerca de {0} GB. Libere espaço e tente novamente.",
 1038: "ou",
 1039: "Baixe o .dmg e arraste a nova versão para Aplicativos (substitua a antiga).",
 1040: "Baixe o pacote .deb e instale-o com o gerenciador de pacotes do Ubuntu.",

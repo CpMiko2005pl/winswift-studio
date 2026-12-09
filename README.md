@@ -4,12 +4,14 @@
 
 <p align="center">🌐 <a href="https://winswift.tacticalops.fun/"><b>winswift.tacticalops.fun</b></a> · <a href="https://winswift.tacticalops.fun/en/">English</a></p>
 
-<p align="center"><b>Twórz aplikacje na iPhone'a w Swift i SwiftUI na Windows 10/11 lub na Linuksie (Ubuntu 24.04 x86_64).</b><br>
-Edit Swift projects and test SwiftUI views on Windows 10/11 or Ubuntu 24.04 x86_64 with an iPhone simulator, live previews and LLDB.</p>
+<p align="center"><b>Twórz aplikacje na iPhone'a w Swift i SwiftUI na Windows 10/11, na Macu (macOS 14+) lub na Linuksie (Ubuntu 24.04 x86_64).</b><br>
+Edit Swift projects and test SwiftUI views on Windows 10/11, macOS 14+ or Ubuntu 24.04 x86_64 with an iPhone simulator, live previews and LLDB.</p>
 
 <p align="center">
   <a href="https://github.com/CpMiko2005pl/winswift-studio/releases/latest/download/WinSwift-Studio-Setup.exe"><img src="https://img.shields.io/badge/Pobierz-Windows%20(.exe)-0078D6?style=for-the-badge" alt="Pobierz na Windows (.exe)"></a>
   <a href="https://winswift.tacticalops.fun/linux/amd64/winswift-studio-linux_1.0.0_amd64.deb"><img src="https://img.shields.io/badge/Pobierz-Linux%20(.deb)-E95420?style=for-the-badge" alt="Pobierz na Linux (.deb)"></a>
+  <a href="https://github.com/CpMiko2005pl/winswift-studio/releases/download/mac-v1.0.0/WinSwift-Studio-mac-arm64.dmg"><img src="https://img.shields.io/badge/Pobierz-Mac%20Apple%20Silicon%20(.dmg)-000000?style=for-the-badge&logo=apple&logoColor=white" alt="Pobierz na Maca z Apple Silicon (.dmg)"></a>
+  <a href="https://github.com/CpMiko2005pl/winswift-studio/releases/download/mac-v1.0.0/WinSwift-Studio-mac-x64.dmg"><img src="https://img.shields.io/badge/Pobierz-Mac%20Intel%20(.dmg)-555555?style=for-the-badge&logo=apple&logoColor=white" alt="Pobierz na Maca z procesorem Intel (.dmg)"></a>
   <img src="https://img.shields.io/badge/Swift-6-F05138?style=for-the-badge&logo=swift&logoColor=white" alt="Swift 6">
   <img src="https://img.shields.io/badge/license-MIT-green?style=for-the-badge" alt="MIT">
   <a href="https://winswift.tacticalops.fun/"><img src="https://img.shields.io/badge/strona-winswift.tacticalops.fun-8b5cf6?style=for-the-badge" alt="Strona projektu"></a>
@@ -46,9 +48,18 @@ Edit Swift projects and test SwiftUI views on Windows 10/11 or Ubuntu 24.04 x86_
 
 Aktualizacje Ubuntu pochodzą z osobnego kanału `linux-amd64`. IDE pobiera pakiet i sprawdza jego sumę SHA-256. Instalację wykonuje menedżer pakietów Ubuntu. Program odinstalujesz poleceniem `sudo apt remove winswift-studio-linux`.
 
+## Instalacja na Macu (macOS 14 Sonoma lub nowszy)
+
+1. Pobierz obraz **Mac Apple Silicon** (M1–M4) albo **Mac Intel** przyciskiem u góry, otwórz go i przeciągnij **WinSwift Studio** do **Aplikacji**.
+2. Pierwsze uruchomienie: program nie jest notaryzowany przez Apple, więc macOS go zablokuje. Otwórz **Ustawienia systemowe → Prywatność i ochrona** i kliknij **Otwórz mimo to** (albo w Terminalu: `xattr -dr com.apple.quarantine "/Applications/WinSwift Studio.app"`).
+3. Kliknij **Install Swift…** — macOS doinstaluje Command Line Tools (kompilator Swift od Apple). Jeśli masz Xcode, program użyje go od razu.
+4. *Create New Project… → iOS → App* i **⌘R** — aplikacja uruchomi się w symulatorze iPhone'a.
+
+Wersję na Maca sprawdzają automatyczne testy na macOS 15 (Apple Silicon i Intel, Xcode 16.4): biblioteka SwiftUI i 9 przykładowych aplikacji, błędy SourceKit w edytorze, podgląd w symulatorze i **Stop**. Źródła: gałąź [`mac`](https://github.com/CpMiko2005pl/winswift-studio/tree/mac), pliki: [wydanie mac-v1.0.0](https://github.com/CpMiko2005pl/winswift-studio/releases/tag/mac-v1.0.0).
+
 ## Aktywacja gotowych wydań
 
-Gotowe pakiety dla Windows i Ubuntu wymagają klucza licencji lub tokenu 15-minutowej próby z [profilu w sklepie](https://xdecode.cyberscope.pl/). Licencja WS1 jest przypisana do jednego urządzenia naraz. Przed przeniesieniem jej na inny komputer lub system użyj **Ustawienia → Licencja → Dezaktywuj**.
+Gotowe pakiety dla Windows, Maca i Ubuntu wymagają klucza licencji lub tokenu 15-minutowej próby z [profilu w sklepie](https://xdecode.cyberscope.pl/). Licencja WS1 jest przypisana do jednego urządzenia naraz. Przed przeniesieniem jej na inny komputer lub system użyj **Ustawienia → Licencja → Dezaktywuj**.
 
 ## Co potrafi
 
@@ -95,7 +106,7 @@ Działają też **programy konsolowe** i **Swift Package** (`swift build`).
 
 ## Zakres obsługi
 
-- Swift kompiluje program dla Windows lub Linux. Symulator wyświetla widoki obsługiwane przez runtime WinSwift. Do kompilacji dla fizycznego iPhone’a, utworzenia pliku `.ipa` i publikacji w App Store potrzebujesz macOS i Xcode.
+- Swift kompiluje program dla Windows, macOS lub Linux. Symulator wyświetla widoki obsługiwane przez runtime WinSwift. Do kompilacji dla fizycznego iPhone’a, utworzenia pliku `.ipa` i publikacji w App Store potrzebujesz macOS i Xcode.
 - Projekty korzystające ze Storyboard lub pełnego UIKit wymagają Xcode. WinSwift udostępnia wybrane zgodne typy i moduły dla projektów SwiftUI.
 - W Ubuntu 1.0.0 przetestowano interaktywny podgląd SwiftUI i breakpoint LLDB. Znane ograniczenie dotyczy SwiftData: filtr `@Query` z `#Predicate` może zakończyć proces podglądu.
 
@@ -126,6 +137,8 @@ Projekt nie jest powiązany z Apple Inc. ani przez nią wspierany. Xcode, Swift,
 
 ### English
 
-**WinSwift Studio** runs on Windows 10/11 x64 and Ubuntu 24.04 LTS x86_64. Open an Xcode project, edit Swift in Monaco with SourceKit-LSP diagnostics, and run SwiftUI previews in the built-in simulator. The download buttons above link directly to the Windows installer and the Ubuntu package.
+**WinSwift Studio** runs on Windows 10/11 x64, macOS 14+ (Apple silicon and Intel) and Ubuntu 24.04 LTS x86_64. Open an Xcode project, edit Swift in Monaco with SourceKit-LSP diagnostics, and run SwiftUI previews in the built-in simulator. The download buttons above link directly to the Windows installer, the Mac disk images and the Ubuntu package.
+
+On a Mac, drag the app from the `.dmg` to Applications and allow it once in *System Settings → Privacy & Security → Open Anyway* (it is not notarized). Swift comes from Xcode or the Command Line Tools (**Install Swift…** runs `xcode-select --install`).
 
 On Windows, run the installer and choose **Install Swift…** to install Swift and Visual Studio Build Tools. On Ubuntu, install the downloaded package with APT and install the Linux Swift toolchain separately. Packaged releases require a license key or a 15-minute trial token. Building for an iPhone or submitting to the App Store requires Xcode on macOS.

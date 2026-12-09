@@ -683,7 +683,7 @@ async function showEditScheme() {
         <div class="sc-page" data-p="opts" hidden><div class="pe-grid" style="margin-top:14px">
           <label>App Language</label><select id="sc-lang"><option value="system">System Language</option>${langs.map(l => `<option value="${esc(l)}" ${scheme.appLanguage === l ? 'selected' : ''}>${esc(langName(l))}</option>`).join('')}</select>
           <label>App Region</label><select id="sc-region">${regions.map(([k, n]) => `<option value="${k}" ${(scheme.appRegion || 'system') === k ? 'selected' : ''}>${n}</option>`).join('')}</select>
-          <label>Destination</label><div class="dim">${esc(S.ios ? S.device + ' (Simulator)' : 'My PC')}</div>
+          <label>Destination</label><div class="dim">${esc(S.ios ? S.device + ' (Simulator)' : MY_PC)}</div>
         </div>
         <p class="pe-note">“System Language” uses the simulator’s language (Settings ▸ General ▸ Language &amp; Region, or the simulator’s ☰ menu).</p></div>
         <div class="sc-page" data-p="diag" hidden><div class="pe-grid" style="margin-top:14px">

@@ -62,6 +62,8 @@ jobs:
 
   package:
     name: Package .dmg
+    # a release (tag mac-v*) is only published when the tests passed on both Macs
+    needs: test
     runs-on: macos-15
     timeout-minutes: 60
     steps:

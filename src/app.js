@@ -14,6 +14,7 @@ if (IS_MAC) {
     root.querySelectorAll('[title*="Ctrl+"]').forEach(el => { el.title = el.title.replace(/Ctrl\+/g, '⌘'); });
     const tag = root.querySelector('.welcome-tagline'); if (tag) tag.textContent = 'Build iPhone apps in Swift & SwiftUI on your Mac';
     const tab = root.querySelector('#platform-tabs [data-platform=windows]'); if (tab) tab.textContent = 'macOS';
+    const dev = root.querySelector('#scheme-device'); if (dev && dev.textContent === 'My PC') dev.textContent = MY_PC;
   };
   document.addEventListener('DOMContentLoaded', () => fixTitles(document));
   if (document.readyState !== 'loading') fixTitles(document);
@@ -58,7 +59,7 @@ const S = {
   reportSeq: 0,
   currentReport: null,
   ios: false,
-  device: 'My PC',
+  device: MY_PC,
 };
 
 let P = {};                 // persisted state (state.json)
@@ -1512,7 +1513,7 @@ function updateRunButtons() {
 function setDestination(ios, device) {
   S.ios = !!ios;
   if (ios && device) S.simModel = device;
-  S.device = ios ? (device || S.simModel || 'iPhone 16 Pro') : 'My PC';
+  S.device = ios ? (device || S.simModel || 'iPhone 16 Pro') : MY_PC;
   $('#scheme-device').textContent = S.device;
   const ic = $('#scheme-device-icon');
   ic.innerHTML = icon(ios ? 'iphone' : 'pc');
@@ -1958,7 +1959,7 @@ async function updateToolchainLabel(refresh) {
   const el = $('#welcome-toolchain');
   if (tc.found) {
     el.innerHTML = `<span class="ok">●</span> Swift ${esc(tc.version || '')} toolchain ready`;
-    $('#tb-project-sub').textContent = S.root ? `Swift ${tc.version || ''} · My PC` : 'No Project';
+    $('#tb-project-sub').textContent = S.root ? `Swift ${tc.version || ''} · ${MY_PC}` : 'No Project';
   } else {
     el.innerHTML = `<span class="bad">●</span> Swift toolchain not installed — <a id="tc-link">How to install</a>`;
     $('#tc-link').onclick = () => showOverlay('toolchain-sheet');
@@ -1996,7 +1997,8 @@ $('#tc-install').onclick = async () => {
 
 // the activation and update screens speak Polish on a Polish Windows, English elsewhere
 const PL = /^pl\b/i.test(navigator.language || '');
-const L = (pl, en) => (PL ? pl : en);
+// macOS: the English texts say Mac where they say PC (the Polish ones say "komputer")
+const L = (pl, en) => (PL ? pl : IS_MAC ? en.replace(/\bPC(s?)\b/g, 'Mac$1') : en);
 // licenses are sold in the shop; the profile there shows the license key and starts the 15-minute trial
 const SHOP = 'https://xdecode.cyberscope.pl';
 const afterLicenseQueue = [];

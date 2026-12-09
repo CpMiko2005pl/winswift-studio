@@ -1037,5 +1037,8 @@ const I18N_KEYS = ["Couldn’t open {0}",
 "The macOS SDK with Foundation was not found. Reinstall the Xcode Command Line Tools.",
 "Waiting for Apple’s installer…",
 "This system cannot ask for the password (pkexec is missing). Install the packages in a terminal: sudo apt-get install {0}",
-"Not enough disk space: Swift needs about 6 GB. Free about {0} GB more and try again."];
+"Not enough disk space: Swift needs about 6 GB. Free about {0} GB more and try again.",
+"or",
+"Download the .dmg and drag the new version to Applications (replace the old one).",
+"Download the .deb and install it with the Ubuntu package manager."];
 const I18N_CHROME = 575;

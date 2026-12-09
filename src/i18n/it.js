@@ -344,4 +344,7 @@ i18nAdd('it', {
 1035: "In attesa del programma di installazione di Apple…",
 1036: "Questo sistema non può chiedere la password (manca pkexec). Installa i pacchetti in un terminale: sudo apt-get install {0}",
 1037: "Spazio su disco insufficiente: Swift richiede circa 6 GB. Libera ancora circa {0} GB e riprova.",
+1038: "o",
+1039: "Scarica il .dmg e trascina la nuova versione in Applicazioni (sostituisci la vecchia).",
+1040: "Scarica il pacchetto .deb e installalo con il gestore di pacchetti di Ubuntu.",
 });

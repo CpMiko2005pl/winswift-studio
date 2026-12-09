@@ -110,7 +110,7 @@ function initBreakpointGutter() {
     if (!doc || doc.kind !== 'file') return;
     const line = t.position.lineNumber;
     const b = findBp(doc.path, line);
-    const id = await api.popupMenu(b ? [
+    const id = await popupMenu(b ? [
       { id: 'edit', label: 'Edit Breakpoint…' },
       { id: 'toggle', label: b.enabled === false ? 'Enable Breakpoint' : 'Disable Breakpoint' },
       { id: 'delete', label: 'Delete Breakpoint' },
@@ -425,7 +425,7 @@ $('#bp-nav').addEventListener('contextmenu', async e => {
   if (!r) return;
   const b = findBp(r.dataset.open, +r.dataset.line);
   if (!b) return;
-  const id = await api.popupMenu([{ id: 'edit', label: 'Edit Breakpoint…' }, { id: 'toggle', label: b.enabled === false ? 'Enable Breakpoint' : 'Disable Breakpoint' }, { id: 'delete', label: 'Delete Breakpoint' }, { type: 'separator' }, { id: 'all', label: 'Delete All Breakpoints' }], e.clientX, e.clientY);
+  const id = await popupMenu([{ id: 'edit', label: 'Edit Breakpoint…' }, { id: 'toggle', label: b.enabled === false ? 'Enable Breakpoint' : 'Disable Breakpoint' }, { id: 'delete', label: 'Delete Breakpoint' }, { type: 'separator' }, { id: 'all', label: 'Delete All Breakpoints' }], e.clientX, e.clientY);
   if (id === 'edit') editBreakpoint(b);
   if (id === 'toggle') { b.enabled = b.enabled === false; pushBreakpoints(); }
   if (id === 'delete') toggleBreakpoint(b.path, b.line);
@@ -549,6 +549,6 @@ $('#bookmark-list').addEventListener('click', e => {
 $('#bookmark-list').addEventListener('contextmenu', async e => {
   const r = e.target.closest('[data-open]');
   if (!r) return;
-  const id = await api.popupMenu([{ id: 'del', label: 'Delete Bookmark' }], e.clientX, e.clientY);
+  const id = await popupMenu([{ id: 'del', label: 'Delete Bookmark' }], e.clientX, e.clientY);
   if (id === 'del') toggleBookmark(r.dataset.open, +r.dataset.line);
 });

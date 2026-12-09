@@ -10,6 +10,8 @@ const { execFileSync } = require('child_process');
 const LOCAL = process.env.LOCALAPPDATA;
 const TARGET = path.resolve(process.argv[2] || path.join(LOCAL, 'SwiftCode', 'WinSDK'));
 const DL = path.join(TARGET, '_download');
+// machine-readable progress for WinSwift Studio's setup ("@@pct 42"): downloads are 85%, unpacking the rest
+const pct = p => console.log(`@@pct ${Math.max(0, Math.min(100, Math.round(p)))}`);
 
 function get(url, redirects = 8) {
   return new Promise((resolve, reject) => {
@@ -70,7 +72,8 @@ function msiCabs(msiPath) {
   const version = '10.0.' + pkg.id.split('.').pop();
   console.log(`Using ${pkg.id}`);
 
-  const byName = new Map(pkg.payloads.map(p => [p.fileName.replace(/^Installers\\/, '').toLowerCase(), p]));
+  // the feed has used both "Installers\x.msi" and "Installers/x.msi"
+  const byName = new Map(pkg.payloads.map(p => [p.fileName.replace(/^Installers[\\/]/i, '').toLowerCase(), p]));
   const wanted = [
     'Windows SDK for Windows Store Apps Headers-x86_en-us.msi',
     'Windows SDK for Windows Store Apps Headers OnecoreUap-x86_en-us.msi',
@@ -84,7 +87,8 @@ function msiCabs(msiPath) {
   ];
 
   const msis = [];
-  for (const name of wanted) {
+  pct(2);
+  for (const [n, name] of wanted.entries()) {
     const p = byName.get(name.toLowerCase());
     if (!p) { console.log(`  (missing in feed: ${name})`); continue; }
     const dest = path.join(DL, name);
@@ -92,15 +96,18 @@ function msiCabs(msiPath) {
     await download(p, dest);
     const cabs = msiCabs(dest);
     let missing = 0;
-    for (const cab of cabs) {
+    for (const [c, cab] of cabs.entries()) {
       const cp = byName.get(cab.toLowerCase());
       if (cp) await download(cp, path.join(DL, cab)); else missing++;
+      pct(2 + 83 * (n + (c + 1) / (cabs.length + 1)) / wanted.length);
     }
+    pct(2 + 83 * (n + 1) / wanted.length);
     console.log(`ok (${cabs.length} cab${missing ? `, ${missing} not in feed` : ''})`);
     msis.push(dest);
   }
 
-  for (const msi of msis) {
+  for (const [n, msi] of msis.entries()) {
+    pct(85 + 14 * n / msis.length);
     process.stdout.write(`Unpacking ${path.basename(msi)}… `);
     execFileSync('msiexec.exe', ['/a', msi, '/quiet', '/qn', `TARGETDIR=${TARGET}`], { stdio: 'inherit' });
     console.log('ok');
@@ -115,5 +122,6 @@ function msiCabs(msiPath) {
   for (const d of ['ucrt', 'um', 'shared']) if (!fs.existsSync(path.join(inc, d))) throw new Error(`Missing ${path.join(inc, d)}`);
   fs.writeFileSync(path.join(TARGET, 'sdk.json'), JSON.stringify({ root: kit, version: fullVersion }, null, 2));
   fs.rmSync(DL, { recursive: true, force: true });
+  pct(100);
   console.log(`\nWindows SDK ${version} ready in ${kit}`);
 })().catch(e => { console.error('\nFAILED:', e.message); process.exit(1); });

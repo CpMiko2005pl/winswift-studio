@@ -8,7 +8,9 @@
 # update.json to https://winswift.tacticalops.fun/update.json (the manifest goes last, so no app sees it before the file).
 # A copy is left in dist\update.json — the app also reads https://xdecode.cyberscope.pl/update.json, so the same file can be
 # uploaded there by FTP (public_html/update.json); the newest version of the two wins.
-param([string]$Notes = '', [string]$NotesEn = '', [string]$NotesFile, [string]$NotesEnFile, [switch]$Mandatory, [switch]$LocalOnly)
+# -Channel unstable marks a test version (the app shows an UNSTABLE badge); it is offered like any update, never forced
+param([string]$Notes = '', [string]$NotesEn = '', [string]$NotesFile, [string]$NotesEnFile, [switch]$Mandatory, [switch]$LocalOnly, [string]$Channel = 'stable', [switch]$NoGitHub)
+# -NoGitHub: the version is only on the website (no GitHub release), so update.json gets no GitHub fallback link
 $ErrorActionPreference = 'Continue'   # ssh/scp print warnings on stderr
 $root = Split-Path $PSScriptRoot -Parent
 $pkg = Get-Content (Join-Path $root 'package.json') -Raw -Encoding UTF8 | ConvertFrom-Json
@@ -25,10 +27,11 @@ $manifest = [ordered]@{
   notes       = $Notes
   notes_en    = $(if ($NotesEn) { $NotesEn } else { $Notes })
   url         = "https://winswift.tacticalops.fun/download/$name"
-  fallbackUrl = "https://github.com/CpMiko2005pl/winswift-studio/releases/download/v$v/$name"
+  fallbackUrl = $(if ($NoGitHub) { '' } else { "https://github.com/CpMiko2005pl/winswift-studio/releases/download/v$v/$name" })
   sha256      = (Get-FileHash $exe -Algorithm SHA256).Hash.ToLower()
   size        = (Get-Item $exe).Length
   mandatory   = [bool]$Mandatory
+  channel     = $Channel
   page        = 'https://winswift.tacticalops.fun/'
 }
 $out = Join-Path $root 'dist\update.json'

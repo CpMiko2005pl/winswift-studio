@@ -12,6 +12,7 @@ const buildContext = new AsyncLocalStorage();
 const { rewriteForWindows, rewriteModels, parseStrings, codeMask, stripPreviews } = require('./buildtools');
 const license = require('./activation.js');   // not './license' — on Windows that finds the LICENSE file
 const updater = require('./updater');
+const { runSetup, cancelSetup, setupState } = require('./setup');
 const xcode = require('./xcodeproj');
 const pkgs = require('./packages');
 
@@ -26,6 +27,7 @@ app.setPath('userData', (!app.isPackaged && process.env.SWIFTCODE_DEBUG && proce
 let win = null;
 let toolEnv = null;          // process env refreshed from the registry (new installs show up without a reboot)
 let job = null;              // { proc, kind: 'build' | 'run' }
+let consoleProc = null;      // a swift/swiftc command typed in the console
 let watcher = null;
 
 // ---------------------------------------------------------------- state
@@ -227,6 +229,222 @@ async function toolchainInfo() {
       resolve({ found: true, path: swiftc, version: m ? m[1] : null, raw: text.trim(), sdk: toolEnv.SDKROOT || null });
     });
   });
+}
+
+// ---------------------------------------------------------------- diagnostics (Settings ▸ Diagnostics)
+// Each check answers { status: 'ok' | 'warn' | 'error' | 'info' | 'skip', data } — the page words it in the UI language.
+// data.fix names what doctorFix can do about it.
+
+/** Runs a tool and collects its output; never throws. */
+function probeTool(file, args, { cwd, timeout = 60000, env = toolEnv } = {}) {
+  return new Promise(resolve => {
+    execFile(file, args, { cwd, env, timeout, windowsHide: true, maxBuffer: 16 * 1024 * 1024 }, (err, stdout, stderr) => {
+      resolve({ code: err ? (typeof err.code === 'number' ? err.code : -1) : 0, timedOut: !!err?.killed, out: String(stdout || ''), err: String(stderr || '') });
+    });
+  });
+}
+
+/** The interesting lines of a failed tool run (errors first), for the page. */
+function shortLog(text, max = 12) {
+  const lines = text.split(/\r?\n/).map(l => l.trimEnd()).filter(Boolean);
+  const errors = lines.filter(l => /error|fatal|LNK\d|cannot|could not|unable|not found/i.test(l));
+  return (errors.length ? errors : lines).slice(0, max).join('\n');
+}
+
+/** Why a compile or run failed: the part of the setup to repair. */
+function compileCause(text) {
+  if (/LNK1104[^\n]*(ucrt|kernel32|uuid|user32)|ucrt\.modulemap|corecrt|'stdlib\.h' file not found|could not build module '(ucrt|WinSDK|_Builtin)/i.test(text)) return 'winsdk';
+  if (/LNK1104[^\n]*(msvcrt|oldnames|libcmt|vcruntime)|vcruntime\.h|link\.exe|lld-link|unable to execute command|linker command failed with exit code|clang: error: unable to find/i.test(text)) return 'msvc';
+  if (/no such module 'Foundation'|unable to load standard library|could not find module 'Swift'|missing required module/i.test(text)) return 'stdlib';
+  if (/0xc0000135|\.dll was not found|STATUS_DLL_NOT_FOUND/i.test(text)) return 'runtime';
+  return 'other';
+}
+
+const FIX_FOR_CAUSE = { winsdk: 'winsdk', msvc: 'buildtools', stdlib: 'toolchain', runtime: 'toolchain' };
+
+function developerMode() {
+  return new Promise(resolve => execFile('reg', ['query', 'HKLM\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\AppModelUnlock', '/v', 'AllowDevelopmentWithoutDevLicense'],
+    { windowsHide: true }, (err, out) => resolve(!err && /0x1\b/.test(String(out)))));
+}
+
+async function doctorCheck(id, root) {
+  if (!toolEnv) await refreshEnv();
+  const swiftc = findOnPath('swiftc.exe');
+  switch (id) {
+    case 'swift': {
+      if (!swiftc) return { status: 'error', data: { fix: 'toolchain' } };
+      const r = await probeTool(swiftc, ['--version'], { timeout: 30000 });
+      const m = (r.out + r.err).match(/Swift version ([^\s]+)/);
+      if (r.code !== 0 || !m) return { status: 'error', data: { path: swiftc, log: shortLog(r.out + r.err), fix: 'toolchain' } };
+      return { status: 'ok', data: { path: swiftc, version: m[1] } };
+    }
+    case 'stdlib': {
+      if (!swiftc) return { status: 'skip', data: {} };
+      const sdk = toolEnv.SDKROOT ? toolEnv.SDKROOT.replace(/\\$/, '') : null;
+      const lib = sdk && path.join(sdk, 'usr', 'lib', 'swift', 'windows');
+      if (!sdk || !fs.existsSync(lib)) return { status: 'error', data: { path: sdk, fix: 'toolchain' } };
+      const modules = safeReaddir(lib).filter(n => /\.swiftmodule$/i.test(n)).map(n => n.replace(/\.swiftmodule$/i, ''));
+      const missing = ['Swift', 'Foundation', 'Dispatch'].filter(n => !modules.some(m => m.toLowerCase() === n.toLowerCase()));
+      if (missing.length) return { status: 'error', data: { path: sdk, missing, fix: 'toolchain' } };
+      return { status: 'ok', data: { path: sdk, count: modules.length } };
+    }
+    case 'msvc': {
+      const vc = findMsvc();
+      if (vc) return { status: 'ok', data: { path: vc } };
+      if (toolEnv.INCLUDE && toolEnv.LIB && /VC\\Tools\\MSVC/i.test(toolEnv.LIB)) return { status: 'ok', data: { path: toolEnv.LIB.split(';')[0] } };
+      return { status: 'error', data: { fix: 'buildtools' } };
+    }
+    case 'winsdk': {
+      const sdk = findWindowsSdk();
+      if (sdk) return { status: 'ok', data: { path: sdk.root, version: sdk.version } };
+      return { status: 'error', data: { fix: 'winsdk' } };
+    }
+    case 'compile': {
+      if (!swiftc) return { status: 'skip', data: {} };
+      const dir = path.join(os.tmpdir(), 'winswift-doctor');
+      await fsp.rm(dir, { recursive: true, force: true }).catch(() => {});
+      await fsp.mkdir(dir, { recursive: true });
+      await fsp.writeFile(path.join(dir, 'main.swift'),
+        'import Foundation\nlet sorted = [3, 1, 2].sorted()\nprint("WINSWIFT-OK \\(sorted.count) \\(String(format: "%.1f", 1.5)) \\(URL(fileURLWithPath: "a.txt").pathExtension)")\n');
+      const t0 = Date.now();
+      const c = await probeTool(swiftc, ['main.swift', '-o', 'doctor.exe', ...swiftFlags()], { cwd: dir, timeout: 240000 });
+      if (c.timedOut) return { status: 'error', data: { cause: 'timeout' } };
+      if (c.code !== 0 || !fs.existsSync(path.join(dir, 'doctor.exe'))) {
+        const text = c.out + c.err;
+        const cause = compileCause(text);
+        return { status: 'error', data: { cause, log: shortLog(text), fix: FIX_FOR_CAUSE[cause] || null } };
+      }
+      const r = await probeTool(path.join(dir, 'doctor.exe'), [], { cwd: dir, timeout: 30000 });
+      if (!/WINSWIFT-OK 3 1\.5 txt/.test(r.out)) {
+        const text = r.out + r.err + (r.code ? `\nexit code ${r.code} (0x${(r.code >>> 0).toString(16)})` : '');
+        const cause = r.code === -1073741515 ? 'runtime' : compileCause(text);
+        return { status: 'error', data: { cause: cause === 'other' ? 'run' : cause, log: shortLog(text), fix: FIX_FOR_CAUSE[cause] || 'toolchain' } };
+      }
+      return { status: 'ok', data: { ms: Date.now() - t0 } };
+    }
+    case 'sourcekit': {
+      const p = findOnPath('sourcekit-lsp.exe');
+      return p ? { status: 'ok', data: { path: p } } : { status: swiftc ? 'error' : 'skip', data: { fix: 'toolchain' } };
+    }
+    case 'lldb': {
+      const p = findOnPath('lldb.exe');
+      if (!p) return { status: swiftc ? 'warn' : 'skip', data: { fix: 'toolchain' } };
+      const r = await probeTool(p, ['--version'], { timeout: 20000 });
+      if (r.code !== 0) return { status: 'warn', data: { path: p, log: shortLog(r.out + r.err + (r.code ? `\nexit code 0x${(r.code >>> 0).toString(16)}` : '')), fix: 'toolchain' } };
+      return { status: 'ok', data: { path: p, version: (r.out.match(/lldb version ([^\s]+)/) || [])[1] || null } };
+    }
+    case 'format': {
+      const p = findOnPath('swift-format.exe');
+      return p ? { status: 'ok', data: { path: p } } : { status: swiftc ? 'warn' : 'skip', data: { fix: 'toolchain' } };
+    }
+    case 'git': {
+      const p = gitExe();
+      return p ? { status: 'ok', data: { path: p } } : { status: 'warn', data: { fix: 'git' } };
+    }
+    case 'devmode': {
+      const on = await developerMode();
+      if (on) return { status: 'ok', data: {} };
+      const usesPackages = !!root && (fs.existsSync(path.join(root, 'Package.swift')) || (() => { try { return (xcode.packages(root) || []).length > 0; } catch { return false; } })());
+      return { status: usesPackages ? 'warn' : 'info', data: { fix: 'devmode' } };
+    }
+    case 'project': {
+      if (!root) return { status: 'skip', data: {} };
+      if (fs.existsSync(path.join(root, 'Package.swift'))) {
+        if (!swiftc) return { status: 'skip', data: {} };
+        const swift = findOnPath('swift.exe');
+        const r = await probeTool(swift || swiftc, ['package', 'dump-package'], { cwd: root, timeout: 120000 });
+        let manifest = null;
+        try { manifest = JSON.parse(r.out); } catch {}
+        if (!manifest) return { status: 'error', data: { kind: 'package', log: shortLog(r.out + r.err), fix: 'open-manifest' } };
+        const deps = (manifest.dependencies || []).map(d => {
+          const sc = d.sourceControl?.[0], fsd = d.fileSystem?.[0];
+          const url = sc?.location?.remote?.[0]?.urlString || sc?.location?.remote?.[0] || '';
+          return { name: sc?.identity || fsd?.identity || '', local: !!fsd, folder: String(url).split('/').pop().replace(/\.git$/i, '') };
+        });
+        // fetched = recorded in SwiftPM's workspace state (a failed checkout leaves a folder behind, but no record)
+        let fetched = [];
+        try { fetched = (JSON.parse(fs.readFileSync(path.join(root, '.build', 'workspace-state.json'), 'utf8')).object?.dependencies || []).map(x => String(x.packageRef?.identity || '').toLowerCase()); } catch {}
+        const missing = deps.filter(d => !d.local && !fetched.includes(d.name.toLowerCase()) && !fetched.includes(d.folder.toLowerCase())).map(d => d.name || d.folder);
+        if (missing.length) return { status: 'warn', data: { kind: 'package', deps: deps.length, missing, fix: gitExe() ? 'resolve' : 'git' } };
+        return { status: 'ok', data: { kind: 'package', deps: deps.length } };
+      }
+      let list = [];
+      try { list = (xcode.packages(root) || []).filter(pk => pk.products.length); } catch {}
+      if (!list.length) return { status: 'ok', data: { kind: 'app', deps: 0 } };
+      const names = list.map(pk => (pk.kind === 'remote' ? pkgs.repoName(pk.url) : path.basename(pk.path)));
+      if (!builtPackages(root)) return { status: 'warn', data: { kind: 'app', deps: list.length, missing: names, fix: 'build' } };
+      return { status: 'ok', data: { kind: 'app', deps: list.length } };
+    }
+    case 'winget': {
+      // winget.exe is an app execution alias: a reparse point that stat() cannot follow, but lstat() sees
+      const alias = path.join(process.env.LOCALAPPDATA || '', 'Microsoft', 'WindowsApps', 'winget.exe');
+      const p = findOnPath('winget.exe') || (() => { try { fs.lstatSync(alias); return alias; } catch { return null; } })();
+      return p ? { status: 'ok', data: {} } : { status: 'info', data: { fix: 'winget' } };
+    }
+  }
+  return { status: 'skip', data: {} };
+}
+
+/** The parts of the setup that are missing: the Swift toolchain (or its libraries), the C++ Build Tools, the Windows SDK, Git. */
+async function setupNeeded() {
+  await refreshEnv();
+  const [swift, stdlib, msvc, winsdk, git] = await Promise.all(['swift', 'stdlib', 'msvc', 'winsdk', 'git'].map(id => doctorCheck(id).catch(() => ({ status: 'error' }))));
+  const need = [];
+  if (swift.status !== 'ok' || stdlib.status === 'error') need.push('toolchain');
+  if (msvc.status !== 'ok') need.push('buildtools');
+  if (winsdk.status !== 'ok') need.push('winsdk');
+  if (git.status !== 'ok') need.push('git');
+  return need;
+}
+/** A command in its own console window (installers ask questions and show progress); resolves when it is closed. */
+function runInConsole(command) {
+  return new Promise(resolve => {
+    const p = spawn('cmd.exe', ['/d', '/c', 'start', '"WinSwift Studio"', '/wait', 'cmd.exe', '/d', '/c', `"${command} & echo. & pause"`],
+      { windowsVerbatimArguments: true, windowsHide: false, env: process.env });
+    p.on('close', code => resolve(code));
+    p.on('error', () => resolve(-1));
+  });
+}
+
+const WINGET = {
+  toolchain: ['Swift.Toolchain', '--scope user', 'https://www.swift.org/install/windows/'],
+  buildtools: ['Microsoft.VisualStudio.2022.BuildTools', '--override "--passive --wait --add Microsoft.VisualStudio.Workload.VCTools --includeRecommended"', 'https://visualstudio.microsoft.com/visual-cpp-build-tools/'],
+  git: ['Git.Git', '--scope user', 'https://git-scm.com/download/win'],
+};
+
+async function doctorFix(action, root) {
+  if (!toolEnv) await refreshEnv();
+  if (WINGET[action]) {
+    const [id, extra, page] = WINGET[action];
+    const winget = (await doctorCheck('winget')).status === 'ok';
+    if (!winget) { shell.openExternal(page); return { ok: true, opened: page }; }
+    await runInConsole(`winget install --id ${id} -e ${extra} --accept-package-agreements --accept-source-agreements`);
+    await refreshEnv();
+    return { ok: true };
+  }
+  if (action === 'winsdk') {
+    const ok = await new Promise(resolve => {
+      const proc = spawn(process.execPath, [path.join(__dirname, 'scripts', 'fetch-winsdk.js')], { env: { ...process.env, ELECTRON_RUN_AS_NODE: '1' }, windowsHide: true });
+      let log = '';
+      proc.stdout.setEncoding('utf8'); proc.stderr.setEncoding('utf8');
+      proc.stdout.on('data', d => { log += d; send('doctor:progress', { action, text: d }); });
+      proc.stderr.on('data', d => { log += d; send('doctor:progress', { action, text: d }); });
+      proc.on('close', code => resolve({ ok: code === 0, log: shortLog(log) }));
+      proc.on('error', e => resolve({ ok: false, log: String(e.message) }));
+    });
+    await refreshEnv();
+    return ok;
+  }
+  if (action === 'devmode') { shell.openExternal('ms-settings:developers'); return { ok: true, opened: 'ms-settings:developers' }; }
+  if (action === 'winget') { shell.openExternal('ms-windows-store://pdp/?productid=9NBLGGH4NNS1'); return { ok: true, opened: 'store' }; }
+  if (action === 'resolve' && root) {
+    gitExe();
+    const r = await probeTool(findOnPath('swift.exe') || 'swift', ['package', 'resolve'], { cwd: root, timeout: 15 * 60000 });
+    const text = r.out + r.err;
+    // git could not create a package's symbolic links: Windows allows that in Developer Mode
+    return { ok: r.code === 0, log: shortLog(text), cause: r.code !== 0 && /symlink|symbolic link/i.test(text) ? 'symlink' : null };
+  }
+  return { ok: false };
 }
 
 // ---------------------------------------------------------------- filesystem
@@ -744,6 +962,9 @@ function runTool(cmd, args, cwd, { hideWarningsFrom } = {}) {
       if (/^\s*(Trwa tworzenie biblioteki|Creating library) .*\.(lib|exp)/i.test(line)) return;
       if (/unable to create symbolic link at .*\.build|'--build-system native' has been deprecated/.test(line)) return;
       if (process.env.SWIFTCODE_DEBUG) console.log('[build]', line);
+      // SwiftPM counts its steps: "[12/40] Compiling …" — the % next to the Run button
+      const step = /^\[(\d+)\/(\d+)\]/.exec(line);
+      if (step) ev('progress', { done: +step[1], total: +step[2] });
       ev('log', { text: line });
       // paths that came through #sourceLocation are printed with escaped backslashes
       if (m) ev('diag', { file: m[1].replace(/\\\\/g, '\\'), line: +m[2], col: +m[3], severity: m[4], message: m[5] });
@@ -2108,6 +2329,20 @@ async function writeCompileDatabase(root, inputs) {
   return { db, key };
 }
 
+// workspace/applyEdit from SourceKit: the renderer owns the buffers, so it validates and applies the edit and reports back
+let applyEditSeq = 0;
+const applyEditWaiters = new Map();   // request id -> settle(result)
+function askEditorToApply(params, timeout = 30000) {
+  return new Promise(resolve => {
+    if (!win || win.isDestroyed()) return resolve({ applied: false, failureReason: 'The editor window is closed' });
+    const id = ++applyEditSeq;
+    const settle = r => { clearTimeout(timer); applyEditWaiters.delete(id); resolve(r); };
+    const timer = setTimeout(() => settle({ applied: false, failureReason: 'The editor did not confirm the edit in time' }), timeout);
+    applyEditWaiters.set(id, settle);
+    send('lsp:notification', { method: 'swiftcode/applyEdit', params, requestId: id });
+  });
+}
+
 function lspWrite(state, msg) {
   if (!state || state.proc.exitCode !== null) return;
   const s = JSON.stringify(msg);
@@ -2119,7 +2354,7 @@ function lspRequest(state, method, params, timeout = 60000) {
     if (!state) return resolve(null);
     const id = state.nextId++;
     const timer = setTimeout(() => { state.pending.delete(id); resolve(null); }, timeout);
-    state.pending.set(id, { resolve: r => { clearTimeout(timer); resolve(r); } });
+    state.pending.set(id, { method, resolve: r => { clearTimeout(timer); resolve(r); } });
     lspWrite(state, { jsonrpc: '2.0', id, method, params });
   });
 }
@@ -2149,7 +2384,13 @@ function onLspData(state, chunk) {
       }
       if (state === lsp && msg.method === 'workspace/diagnostic/refresh') send('lsp:notification', { method: 'swiftcode/refreshDiagnostics' });
       if (msg.method === 'workspace/configuration') result = (msg.params?.items || []).map(() => null);
-      if (state === lsp && msg.method === 'workspace/applyEdit') { send('lsp:notification', { method: 'swiftcode/applyEdit', params: msg.params }); result = { applied: true }; }
+      if (msg.method === 'workspace/applyEdit') {
+        // answer only once the editor has applied (or refused) the edit: `applied: true` must mean the text really changed
+        const reply = state === lsp ? askEditorToApply(msg.params) : Promise.resolve({ applied: false, failureReason: 'SourceKit was restarted' });
+        const id = msg.id;
+        reply.then(r => lspWrite(state, { jsonrpc: '2.0', id, result: r?.applied ? { applied: true } : { applied: false, failureReason: String(r?.failureReason || 'The editor refused the edit') } }));
+        continue;
+      }
       lspWrite(state, { jsonrpc: '2.0', id: msg.id, result });
     } else if (msg.method === 'textDocument/publishDiagnostics' || msg.method === '$/progress' || msg.method === 'window/showMessage') {
       if (state === lsp) send('lsp:notification', { method: msg.method, params: msg.params });
@@ -2272,13 +2513,46 @@ function registerIpc() {
     if (!lucideNames) lucideNames = safeReaddir(dir).filter(f => f.endsWith('.svg')).map(f => f.slice(0, -4));
     return { icons: lucideNames, iconBase: pathToFileURL(dir).href };
   });
+  // Debug area ▸ console: `swift …` / `swiftc …` typed by the user. Only these two tools, no shell, in the project folder.
+  ipcMain.handle('console:exec', async (_e, { root, tool, args }) => {
+    if (!['swift', 'swiftc'].includes(tool) || !Array.isArray(args) || args.some(a => typeof a !== 'string')) return { ok: false, error: 'unsupported' };
+    if (consoleProc) return { ok: false, error: 'busy' };
+    await refreshEnv();
+    const exe = findOnPath(tool + '.exe');
+    if (!exe) return { ok: false, error: 'notfound' };
+    const cwd = root && fs.existsSync(root) ? root : os.homedir();
+    let proc;
+    try {
+      proc = spawn(exe, tool === 'swiftc' ? [...swiftFlags(), ...args] : args, { cwd, env: toolEnv, windowsHide: true });
+    } catch (e) { return { ok: false, error: String(e.message || e) }; }
+    consoleProc = proc;
+    proc.stdout.setEncoding('utf8'); proc.stderr.setEncoding('utf8');
+    proc.stdout.on('data', d => send('console:event', { text: d }));
+    proc.stderr.on('data', d => send('console:event', { text: d, err: true }));
+    proc.on('error', e => send('console:event', { text: String(e.message || e) + '\n', err: true }));
+    proc.on('close', code => { if (consoleProc === proc) consoleProc = null; send('console:event', { done: true, code }); });
+    return { ok: true, cwd };
+  });
+  ipcMain.handle('console:kill', () => {
+    if (!consoleProc) return false;
+    try { spawn('taskkill', ['/pid', String(consoleProc.pid), '/T', '/F'], { windowsHide: true }); } catch {}
+    return true;
+  });
   ipcMain.handle('lsp:start', (_e, root) => lspStart(root));
   ipcMain.handle('lsp:stop', () => lspStop());
   ipcMain.handle('lsp:request', async (_e, method, params) => {
     if (!lsp) return { error: { message: 'SourceKit is not running' } };
+    if (method === 'textDocument/completion') {
+      // SourceKit answers one semantic request at a time: a full type check for live issues (seconds on Windows) kept
+      // the list from showing while typing. Typing wins: the check is cancelled and the editor asks for it again.
+      for (const [id, p] of lsp.pending) {
+        if (p.method === 'textDocument/diagnostic') lspWrite(lsp, { jsonrpc: '2.0', method: '$/cancelRequest', params: { id } });
+      }
+    }
     return lspRequest(lsp, method, params, method === 'textDocument/completion' ? 20000 : 30000);
   });
   ipcMain.handle('lsp:notify', (_e, method, params) => { if (lsp) lspWrite(lsp, { jsonrpc: '2.0', method, params }); });
+  ipcMain.handle('lsp:applyEditResult', (_e, id, result) => { applyEditWaiters.get(id)?.(result || { applied: false }); });
 
   ipcMain.handle('state:get', () => loadState());
   ipcMain.handle('state:set', (_e, patch) => saveState(patch));
@@ -2298,6 +2572,13 @@ function registerIpc() {
   ipcMain.handle('dialog:confirm', async (_e, { message, detail, buttons }) => {
     const r = await dialog.showMessageBox(win, { type: 'warning', message, detail, buttons, defaultId: 0, cancelId: buttons.length - 1, noLink: true });
     return r.response;
+  });
+  // Settings ▸ Language: the page is built in one language, so it starts again (location.reload() is a navigation,
+  // which will-navigate below refuses)
+  ipcMain.handle('window:reload', () => {
+    if (consoleProc) { try { spawn('taskkill', ['/pid', String(consoleProc.pid), '/T', '/F'], { windowsHide: true }); } catch {} consoleProc = null; }
+    setImmediate(() => win.webContents.reload());
+    return true;
   });
 
   ipcMain.handle('project:create', (_e, opts) => createProject(opts));
@@ -2644,7 +2925,25 @@ function registerIpc() {
     if (!fs.existsSync(bat)) { shell.openExternal('https://www.swift.org/install/windows/'); return false; }
     return (await shell.openPath(bat)) === '';
   });
-  // updates: update.json on the website (updater.js) — download with progress, then a silent install that restarts the app
+  // Settings ▸ Diagnostics: one check at a time (the page shows them as they finish), then the fixes
+  ipcMain.handle('doctor:check', (_e, id, root) => doctorCheck(id, root).catch(e => ({ status: 'error', data: { cause: 'internal', log: String(e?.message || e) } })));
+  ipcMain.handle('doctor:fix', (_e, action, root) => doctorFix(action, root).catch(e => ({ ok: false, log: String(e?.message || e) })));
+  // first-run setup (setup.js): what is missing, then install it with a % for every part
+  ipcMain.handle('setup:needed', () => setupNeeded());
+  ipcMain.handle('setup:state', () => setupState());
+  ipcMain.handle('setup:cancel', () => cancelSetup());
+  ipcMain.handle('setup:run', async (_e, ids, force) => {
+    const parts = (Array.isArray(ids) ? ids : []).filter(id => ['toolchain', 'buildtools', 'winsdk', 'git'].includes(id));
+    const res = await runSetup(parts, {
+      onProgress: s => send('setup:progress', s),
+      stillNeeded: async id => (await setupNeeded()).includes(id),
+      afterPart: () => refreshEnv(),
+      force: !!force,
+      swiftVersion: (await toolchainInfo()).version || '',
+    });
+    await refreshEnv();
+    return res;
+  });  // updates: update.json on the website (updater.js) — download with progress, then a silent install that restarts the app
   ipcMain.handle('update:check', () => updater.check());
   ipcMain.handle('update:download', (_e, info) => updater.download(info, p => send('update:progress', p)));
   ipcMain.handle('update:cancel', () => updater.cancel());

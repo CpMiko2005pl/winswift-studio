@@ -55,7 +55,10 @@ function applyEditorSettings() {
     rulers: setting('pageGuide') ? [setting('pageGuideCol') || 80] : [],
     autoClosingBrackets: auto,
     autoClosingQuotes: auto,
+    // Settings ▸ Text Editing ▸ Code Completion: off means the list only opens with Ctrl+Space (also not after ".")
     quickSuggestions: setting('suggest') === false ? false : { other: true, comments: false, strings: false },
+    suggestOnTriggerCharacters: setting('suggest') !== false,
+    parameterHints: { enabled: setting('paramHints') !== false },
     cursorBlinking: setting('cursorBlink') === false ? 'solid' : 'smooth',
   });
   const tab = setting('tabWidth') || 4;
@@ -80,6 +83,26 @@ function applyKeyOverrides(items) {
 /** eventKey() form ("Ctrl+Shift+K") → Electron accelerator ("CmdOrCtrl+Shift+K"). */
 function keyToAccel(k) { return k.replace(/^Ctrl\b/, 'CmdOrCtrl'); }
 
+// ------------------------------------------------------------------ language
+
+/** Settings ▸ General ▸ Language (and lang in the console): the window is built in one language, so it restarts. */
+async function changeUiLanguage(choice) {
+  setSetting('language', choice);
+  setUiLanguage(choice);
+  const system = (navigator.language || 'en').toLowerCase().slice(0, 2);
+  const next = choice === 'auto' ? (UI_LANGS.some(l => l[0] === system) ? system : 'en') : choice;
+  const name = UI_LANGS.find(l => l[0] === next)[1];
+  if (next === I18N.lang) { toast(L(`Język: ${name}`, `Language: ${name}`)); return; }
+  const dirty = [...S.docs.values()].some(d => d.kind === 'file' && isDirty(d));
+  const r = await api.confirm(L(`Przełączyć na: ${name}?`, `Switch to ${name}?`),
+    L('Okno uruchomi się ponownie z tym samym projektem.', 'The window restarts with the same project.') + (dirty ? ' ' + L('Niezapisane pliki zostaną najpierw zapisane.', 'Unsaved files are saved first.') : ''),
+    [L('Uruchom ponownie', 'Restart Now'), L('Później', 'Later')]);
+  if (r !== 0) { toast(L(`Język zmieni się przy następnym uruchomieniu: ${name}`, `The language changes at the next start: ${name}`)); return; }
+  if (dirty && !(await saveAll())) return;
+  if (S.building || S.running) await stopAction();
+  await api.reloadWindow();
+}
+
 // ------------------------------------------------------------------ the window
 
 let settingsTab = 'general';
@@ -90,7 +113,7 @@ function showSettings(tab) {
   const ov = document.createElement('div');
   ov.className = 'overlay show';
   ov.id = 'settings-ov';
-  const tabs = [['general', 'General', 'gear'], ['themes', 'Themes', 'appearance'], ['text', 'Text Editing', 'editorOptions'], ['keys', 'Key Bindings', 'keyboard'], ['locations', 'Locations', 'folder'], ['license', L('Licencja', 'License'), 'key']];
+  const tabs = [['general', 'General', 'gear'], ['themes', 'Themes', 'appearance'], ['text', 'Text Editing', 'editorOptions'], ['keys', 'Key Bindings', 'keyboard'], ['locations', 'Locations', 'folder'], ['doctor', L('Diagnostyka', 'Diagnostics'), 'hammer'], ['license', L('Licencja', 'License'), 'key']];
   ov.innerHTML = `<div class="sheet settings-sheet">
     <div class="st-tabs">${tabs.map(([id, label, ic]) => `<button data-t="${id}" class="${id === settingsTab ? 'sel' : ''}">${icon(ic)}<span>${label}</span></button>`).join('')}</div>
     <div class="st-body" id="st-body"></div>
@@ -117,6 +140,7 @@ async function renderSettingsTab() {
   $('#st-note').textContent = '';
   if (settingsTab === 'general') {
     host.innerHTML = `<div class="st-grid">
+      <label>Language</label><div data-no-i18n>${sel('language', [['auto', L('Automatycznie (jak Windows)', 'Automatic (like Windows)')], ...UI_LANGS.map(l => [l[0], l[1]])], 'auto')}</div>
       <label>Appearance</label>${sel('appearance', [['system', 'System'], ['light', 'Light'], ['dark', 'Dark']], 'dark')}
       <div class="st-h">Navigation</div>
       <label></label>${chk('previewTabs', 'Single-click in the navigator opens a preview tab (italic) that is reused')}
@@ -145,6 +169,11 @@ async function renderSettingsTab() {
     host.querySelectorAll('[data-theme]').forEach(t => t.onclick = () => { setSetting('editorTheme', t.dataset.theme); applyTheme(); renderSettingsTab(); });
   } else if (settingsTab === 'text') {
     host.innerHTML = `<div class="st-grid">
+      <div class="st-h">${esc(L('Podpowiedzi kodu', 'Code Completion'))}</div>
+      <label></label>${chk('suggest', esc(L('Pokazuj podpowiedzi automatycznie podczas pisania (także po „.”)', 'Show completions automatically while typing (also after “.”)')))}
+      <label></label><div class="st-note">${esc(L(`Wyłączone: lista pojawi się tylko po ${completionKey()}.`, `Off: the list only appears with ${completionKey()}.`))}</div>
+      <label></label>${chk('paramHints', esc(L(`Pokazuj parametry funkcji po wpisaniu „(” (ręcznie: ${paramKey()})`, `Show function parameters after typing “(” (by hand: ${paramKey()})`)))}
+      <label>${esc(L('Teraz', 'Now'))}</label><div id="st-suggest-state"></div>
       <div class="st-h">Display</div>
       <label></label>${chk('lineNumbers', 'Line numbers')}
       <label></label>${chk('folding', 'Code folding ribbon')}
@@ -158,10 +187,10 @@ async function renderSettingsTab() {
       <label>Tab Width</label><div><input type="number" data-s="tabWidth" min="1" max="16" value="${setting('tabWidth') || 4}"> spaces</div>
       <div class="st-h">Editing</div>
       <label></label>${chk('autoClose', 'Automatically insert closing braces and quotes')}
-      <label></label>${chk('suggest', 'Suggest completions while typing')}
       <label></label>${chk('trimWs', 'Automatically trim trailing whitespace')}
       <label></label>${chk('formatOnSave', 'Format the file with swift-format when saving', false)}
     </div>`;
+    renderSuggestSettingsState(host);
   } else if (settingsTab === 'keys') {
     renderKeyBindings(host);
     return;
@@ -183,6 +212,9 @@ async function renderSettingsTab() {
     host.querySelector('[data-a=dd]').onclick = () => api.openPath(S.root + '\\.build');
     host.querySelector('[data-a=clean]').onclick = () => { cleanAction(); $('#st-note').textContent = 'Derived data deleted.'; };
     return;
+  } else if (settingsTab === 'doctor') {
+    renderDoctorTab(host);
+    return;
   } else if (settingsTab === 'license') {
     renderLicenseTab(host, await api.licenseState());
     return;
@@ -194,11 +226,25 @@ async function renderSettingsTab() {
     if (k === 'lineSpacing') v = +v;
     if (k === 'fontSize') v = Math.max(8, Math.min(32, v || 13));
     setSetting(k, v);
+    if (k === 'language') { changeUiLanguage(v); return; }
     if (k === 'appearance') applyTheme();
     applyEditorSettings();
     if (k === 'liveIssues') applyDiagnostics();
+    if (k === 'suggest' || k === 'paramHints') { renderSuggestState(); renderSuggestSettingsState(host); }
     $('#st-note').textContent = 'Changes are applied immediately.';
   }));
+}
+
+/** Settings ▸ Text Editing ▸ Code Completion ▸ Now: full or limited, why, and the button that brings full completions back. */
+function renderSuggestSettingsState(host) {
+  const el = host.querySelector('#st-suggest-state');
+  if (!el) return;
+  const st = suggestStatus();
+  const auto = st.auto ? L('lista otwiera się sama', 'the list opens by itself') : L(`tylko ręcznie (${completionKey()})`, `by hand only (${completionKey()})`);
+  if (st.level === 'none') { el.innerHTML = `<span class="st-note">${esc(L('Otwórz plik .swift, żeby zobaczyć, skąd pochodzą podpowiedzi', 'Open a .swift file to see where completions come from'))} · ${esc(auto)}</span>`; return; }
+  el.innerHTML = `<div class="st-suggest ${st.level}"><b>${esc(st.title)}</b> · ${esc(auto)}<div class="st-note">${esc(st.reason || '')}</div>${st.fix ? `<button class="btn small" data-a="suggest-fix">${esc(st.fixLabel)}</button>` : ''}</div>`;
+  const b = el.querySelector('[data-a=suggest-fix]');
+  if (b) b.onclick = () => { $('#settings-ov')?.remove(); st.fix(); };
 }
 
 // Settings ▸ License: the key on this PC and Deactivate (frees the key for any PC), or a field to paste a key
@@ -256,8 +302,8 @@ function renderKeyBindings(host) {
   const rows = [];
   for (const m of MENU_NAMES) {
     const walk = (list, path) => list.forEach(it => {
-      if (it.submenu) walk(it.submenu, path.concat(it.label));
-      else if (it.id && it.label && !/^(recent:|syntax:|dest:|x-|none$)/.test(it.id)) rows.push({ menu: m[0].toUpperCase() + m.slice(1), label: path.concat(it.label).join(' ▸ '), id: it.id, accel: it.accel });
+      if (it.submenu) walk(it.submenu, path.concat(tr(it.label)));
+      else if (it.id && it.label && !/^(recent:|syntax:|dest:|x-|none$)/.test(it.id)) rows.push({ menu: tr(m[0].toUpperCase() + m.slice(1)), label: path.concat(tr(it.label)).join(' ▸ '), id: it.id, accel: it.accel });
     });
     walk(menuTemplate(m), []);
   }

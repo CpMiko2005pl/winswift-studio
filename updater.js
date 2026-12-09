@@ -53,7 +53,7 @@ async function check() {
     current, latest, available: newer(latest, current),
     date: m.date || '', notes: m.notes || '', notesEn: m.notes_en || m.notes || '',
     url: m.url, fallbackUrl: m.fallbackUrl, sha256: String(m.sha256 || '').toLowerCase(), size: +m.size || 0,
-    mandatory: !!m.mandatory, page: allowedUrl(m.page) ? m.page : 'https://winswift.tacticalops.fun/',
+    mandatory: !!m.mandatory, channel: /^[a-z]{1,16}$/i.test(m.channel || '') ? m.channel.toLowerCase() : '', page: allowedUrl(m.page) ? m.page : 'https://winswift.tacticalops.fun/',
     canInstall: canSelfInstall(),
   };
 }

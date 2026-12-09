@@ -20,6 +20,7 @@
       <div class="tb-sep"></div>
       <button class="tb-btn" id="btn-stop" data-icon="stop" title="Stop the running scheme (Ctrl+.)" disabled></button>
       <button class="tb-btn run" id="btn-run" data-icon="play" title="Build and run the current scheme (Ctrl+R)"></button>
+      <div class="build-pct" id="build-pct" hidden><svg viewBox="0 0 20 20"><circle cx="10" cy="10" r="8"/><circle class="v" cx="10" cy="10" r="8"/></svg><span></span></div>
       <div class="tb-project">
         <div class="tb-project-name" id="tb-project-name">WinSwift Studio</div>
         <div class="tb-project-sub" id="tb-project-sub">No Project</div>
@@ -151,6 +152,7 @@
         </div>
         <div class="jb-path" id="jb-path"></div>
         <div class="jb-right">
+          <button class="jb-suggest" id="jb-suggest" hidden></button>
           <button class="mini-btn" id="jb-opts" data-icon="editorOptions" title="Adjust Editor Options"></button>
         </div>
       </div>
@@ -159,6 +161,14 @@
           <div id="editor"></div>
           <div id="custom-editor"></div>
           <div id="no-editor">No Editor</div>
+          <div class="fix-result" id="fix-result" role="status" aria-live="polite" hidden>
+            <div class="fr-head"><b id="fr-title"></b><div class="spacer"></div><button class="mini-btn fr-close" id="fr-close" title="Close" aria-label="Close">×</button></div>
+            <div class="fr-text" id="fr-text"></div>
+            <div class="fr-list" id="fr-list" hidden></div>
+            <div class="fr-verify" id="fr-verify"></div>
+            <div class="fr-buttons"><button class="btn small" id="fr-undo"></button><button class="btn small" id="fr-build" hidden></button></div>
+          </div>
+          <div class="suggest-tip" id="suggest-tip" role="status" hidden></div>
         </div>
         <div class="splitter v" id="split-canvas"></div>
         <div id="canvas">
@@ -337,6 +347,63 @@
     </div>
   </div>
 
+  <div class="overlay" id="compare-help" role="dialog" aria-modal="true" aria-labelledby="compare-help-tip">
+    <div class="sheet small">
+      <div class="sheet-title" id="compare-help-tip"></div>
+      <p class="sheet-text" id="compare-help-detail"></p>
+      <div class="sheet-buttons"><div class="spacer"></div>
+        <button class="btn" id="compare-help-close">OK</button>
+        <button class="btn primary" id="compare-help-open">Compare…</button>
+      </div>
+    </div>
+  </div>
+  <div class="overlay" id="compare-sheet" role="dialog" aria-modal="true" aria-labelledby="compare-title">
+    <div class="sheet compare-sheet">
+      <div class="sheet-title" id="compare-title"></div>
+      <div class="compare-labels"><span>Saved on disk</span><span>Editor snapshot</span></div>
+      <div id="compare-editor"></div>
+      <div class="sheet-buttons">
+        <span id="compare-status" role="status"></span><div class="spacer"></div>
+        <button class="btn" id="compare-prev">Previous</button><button class="btn" id="compare-next">Next</button>
+        <button class="btn primary" id="compare-done">Done</button>
+      </div>
+    </div>
+  </div>
+  <div class="overlay" id="fix-sheet" role="dialog" aria-modal="true" aria-labelledby="fix-title">
+    <div class="sheet fix-sheet">
+      <div class="sheet-title fix-title" id="fix-title"></div>
+      <div class="fix-where" id="fix-where"></div>
+      <select class="fix-issue-pick" id="fix-issue-pick" hidden></select>
+      <div class="fix-status" id="fix-status" role="status"></div>
+      <div class="fix-notice" id="fix-notice" role="alert" hidden></div>
+      <div class="fix-options" id="fix-options" role="radiogroup" hidden></div>
+      <div class="fix-preview" id="fix-preview" hidden>
+        <div class="fix-h" id="fix-h"></div>
+        <div class="fix-summary" id="fix-summary"></div>
+        <div class="fix-diffs" id="fix-diffs"></div>
+      </div>
+      <div class="sheet-buttons">
+        <button class="btn" id="fix-goto"></button><div class="spacer"></div>
+        <button class="btn" id="fix-cancel"></button>
+        <button class="btn primary" id="fix-apply"></button>
+      </div>
+    </div>
+  </div>
+  <div class="overlay" id="suggest-help" role="dialog" aria-modal="true" aria-labelledby="sh-title">
+    <div class="sheet suggest-sheet">
+      <div class="sheet-title" id="sh-title"></div>
+      <div class="sh-status" id="sh-status"></div>
+      <p class="sheet-text" id="sh-intro"></p>
+      <pre class="sh-example" id="sh-example"></pre>
+      <ol class="sh-steps" id="sh-steps"></ol>
+      <p class="sheet-text" id="sh-settings"></p>
+      <div class="sheet-buttons">
+        <button class="btn" id="sh-copy"></button><button class="btn" id="sh-open-settings"></button><div class="spacer"></div>
+        <button class="btn" id="sh-close"></button>
+        <button class="btn primary" id="sh-try"></button>
+      </div>
+    </div>
+  </div>
   <div class="overlay clear" id="library">
     <div class="library">
       <div class="lib-tabs" id="lib-tabs"></div>
@@ -408,6 +475,8 @@
   <div id="toast"></div>
 </div>
 
+<script src="i18n.js"></script>
+<script>if (I18N.lang !== 'en') document.write(['keys', I18N.lang].concat(I18N.lang === 'pl' ? ['pl-code'] : []).map(n => '<script src="i18n/' + n + '.js"><\/script>').join(''));</script>
 <script src="icons.js"></script>
 <script src="sf-symbols.js"></script>
 <script src="swift-lang.js"></script>
@@ -416,8 +485,14 @@
 <script src="xcode.js"></script>
 <script src="../buildtools.js"></script>
 <script src="lsp.js"></script>
+<script src="fixit.js"></script>
+<script src="suggest.js"></script>
+<script src="placeholders.js"></script>
 <script src="canvas.js"></script>
 <script src="debugger.js"></script>
+<script src="console.js"></script>
+  <script src="doctor.js"></script>
+<script src="setup-ui.js"></script>
 <script src="settings.js"></script>
 </body>
 </html>

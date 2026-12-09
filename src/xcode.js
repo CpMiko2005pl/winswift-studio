@@ -135,7 +135,7 @@ function renderProjectInfo(c, s, loc) {
   c.querySelector('#pe-add').onclick = async e => {
     const r = e.currentTarget.getBoundingClientRect();
     const items = LANGUAGES.filter(([id]) => !langs.some(l => l.toLowerCase() === id.toLowerCase())).map(([id, n]) => ({ id, label: `${n} (${id})` }));
-    const id = await api.popupMenu(items, r.left, r.bottom);
+    const id = await popupMenu(items, r.left, r.bottom);
     if (id) showAddLanguageSheet(id, loc);
   };
   c.querySelector('#pe-rem').onclick = async () => {
@@ -217,7 +217,7 @@ function renderTargetInfo(c, s) {
   c.querySelectorAll('input[data-key]').forEach(i => i.onchange = () => saveSettings({ info: { ...info, [i.dataset.key]: i.value } }));
   c.querySelector('#pe-iadd').onclick = async e => {
     const r = e.currentTarget.getBoundingClientRect();
-    const id = await api.popupMenu(INFO_KEYS.filter(([k]) => !(k in info)).map(([k, l]) => ({ id: k, label: l })), r.left, r.bottom);
+    const id = await popupMenu(INFO_KEYS.filter(([k]) => !(k in info)).map(([k, l]) => ({ id: k, label: l })), r.left, r.bottom);
     if (!id) return;
     await saveSettings({ info: { ...info, [id]: '' } });
     await rerenderCustom();
@@ -457,7 +457,7 @@ async function renderAssetsEditor(host, doc) {
   });
   host.querySelector('#ae-add').onclick = async e => {
     const r = e.currentTarget.getBoundingClientRect();
-    const id = await api.popupMenu([{ id: 'import', label: 'Import…' }, { type: 'separator' }, { id: 'image', label: 'Image Set' }, { id: 'color', label: 'Color Set' }], r.left, r.top - 90);
+    const id = await popupMenu([{ id: 'import', label: 'Import…' }, { type: 'separator' }, { id: 'image', label: 'Image Set' }, { id: 'color', label: 'Color Set' }], r.left, r.top - 90);
     if (id === 'import') { const files = await api.openImagesDialog(); if (files.length) { const sets = await api.importAssets(doc.dir, files); doc.sel = sets[0]; } }
     if (id === 'image') doc.sel = await api.newImageSet(doc.dir, 'Image');
     if (id === 'color') doc.sel = await api.newColorSet(doc.dir, 'Color');
@@ -488,7 +488,7 @@ async function renderAssetsEditor(host, doc) {
         <div class="ae-well">${i.path ? `<img src="${esc(fileUrl(i.path))}">` : ''}</div><div class="ae-cap">${cur.kind === 'appicon' ? esc(i.size || '1024pt') : esc(i.scale)}</div></div>`).join('')}</div>
       <div class="ae-hint">${cur.kind === 'image' ? `Use it in code with <code>Image("${esc(cur.name)}")</code>. Drop an image on a slot to replace it; right-click a slot to clear it.` : 'The app icon shown on the simulator’s home screen.'}</div>`;
     main.querySelectorAll('.ae-slot').forEach(s => s.oncontextmenu = async e => {
-      const id = await api.popupMenu([{ id: 'set', label: 'Choose Image…' }, { id: 'clear', label: 'Remove Image' }], e.clientX, e.clientY);
+      const id = await popupMenu([{ id: 'set', label: 'Choose Image…' }, { id: 'clear', label: 'Remove Image' }], e.clientX, e.clientY);
       if (id === 'clear') { await api.setAssetImage(cur.path, s.dataset.scale, null); rerenderCustom(); }
       if (id === 'set') { const f = await api.openImagesDialog(); if (f[0]) { await api.setAssetImage(cur.path, s.dataset.scale, f[0]); rerenderCustom(); } }
     });

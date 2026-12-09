@@ -13,6 +13,9 @@ const SWIFT_KEYWORDS = [
   'package', 'macro', 'each', 'repeat', 'sending', 'then',
 ];
 
+// Xcode-style tokens for what you must fill in (<#condition#>); real defaults such as `return` or `0..<10` stay plain text
+const localSnippet = body => (typeof xcodePlaceholders === 'function' ? xcodePlaceholders(body, { keep: /^(return|break|print\(error\)|\d+)$/ }) : body);
+
 const SWIFT_SNIPPETS = [
   { label: 'func', detail: 'Function', body: 'func ${1:name}(${2:parameters}) ${3:-> ${4:Type} }{\n\t${0}\n}' },
   { label: 'struct', detail: 'Structure', body: 'struct ${1:Name} {\n\t${0}\n}' },
@@ -512,7 +515,7 @@ function registerSwift(monaco) {
       // with SourceKit running, real API comes from it: only code snippets are added here (like Xcode's snippet library)
       if (window.swiftLspActive && window.swiftLspActive(model)) {
         if (/[.]\s*$/.test(before)) return { suggestions: [] };
-        for (const s of SWIFT_SNIPPETS) suggestions.push({ label: s.label, kind: K.Snippet, detail: s.detail, insertText: s.body, insertTextRules: Snippet, range, sortText: 'z1' + s.label });
+        for (const s of SWIFT_SNIPPETS) suggestions.push({ label: s.label, kind: K.Snippet, detail: s.detail, insertText: localSnippet(s.body), insertTextRules: Snippet, range, sortText: 'z1' + s.label });
         if (usesSwiftUI) for (const [label, detail, body] of SWIFTUI_VIEWS) {
           const isAttr = label.startsWith('@') || label.startsWith('#');
           const r = isAttr && /[@#]$/.test(before) ? { ...range, startColumn: range.startColumn - 1 } : range;
@@ -537,7 +540,7 @@ function registerSwift(monaco) {
         }
       }
       for (const s of SWIFT_SNIPPETS) {
-        suggestions.push({ label: s.label, kind: K.Snippet, detail: s.detail, insertText: s.body, insertTextRules: monaco.languages.CompletionItemInsertTextRule.InsertAsSnippet, range, sortText: '1' + s.label });
+        suggestions.push({ label: s.label, kind: K.Snippet, detail: s.detail, insertText: localSnippet(s.body), insertTextRules: monaco.languages.CompletionItemInsertTextRule.InsertAsSnippet, range, sortText: '1' + s.label });
       }
       for (const k of SWIFT_KEYWORDS) suggestions.push({ label: k, kind: K.Keyword, insertText: k, range, sortText: '3' + k });
       for (const [name, sig, doc] of SWIFT_STDLIB) {

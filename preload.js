@@ -85,10 +85,21 @@ contextBridge.exposeInMainWorld('api', {
   simDevice: () => invoke('sim:device'),
   setSimModel: name => invoke('sim:setModel', name),
 
+  consoleExec: (root, tool, args) => invoke('console:exec', { root, tool, args }),
+  consoleKill: () => invoke('console:kill'),
+  reloadWindow: () => invoke('window:reload'),
+  doctorCheck: (id, root) => invoke('doctor:check', id, root),
+  doctorFix: (action, root) => invoke('doctor:fix', action, root),
+  setupNeeded: () => invoke('setup:needed'),
+  setupState: () => invoke('setup:state'),
+  setupRun: (ids, force) => invoke('setup:run', ids, force),
+  setupCancel: () => invoke('setup:cancel'),
+
   lspStart: root => invoke('lsp:start', root),
   lspStop: () => invoke('lsp:stop'),
   lspRequest: (method, params) => invoke('lsp:request', method, params),
   lspNotify: (method, params) => invoke('lsp:notify', method, params),
+  lspApplyEditResult: (id, result) => invoke('lsp:applyEditResult', id, result),
 
   popupMenu: (items, x, y) => invoke('menu:popup', { items, x, y }),
   openExternal: url => invoke('app:openExternal', url),
@@ -103,7 +114,7 @@ contextBridge.exposeInMainWorld('api', {
   closeConfirmed: () => invoke('app:close-confirmed'),
 
   on: (channel, fn) => {
-    const allowed = ['build:event', 'project:changed', 'app:before-close', 'app:command', 'app:openPath', 'lsp:notification', 'preview:event', 'debug:event', 'sim:modelChanged', 'license:changed', 'update:progress'];
+    const allowed = ['build:event', 'project:changed', 'app:before-close', 'app:command', 'app:openPath', 'lsp:notification', 'preview:event', 'debug:event', 'sim:modelChanged', 'license:changed', 'update:progress', 'console:event', 'doctor:progress', 'setup:progress'];
     if (!allowed.includes(channel)) return;
     ipcRenderer.on(channel, (_e, payload) => fn(payload));
   },

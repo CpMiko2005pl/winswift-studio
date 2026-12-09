@@ -12,6 +12,8 @@ const LSP = {
   diags: new Map(),       // norm(path) -> live issues
   raw: new Map(),         // norm(path) -> raw LSP diagnostics (for code actions)
   progress: new Map(),    // token -> title
+  lastError: null,        // why the last start failed (shown when completions are limited)
+  listeners: new Set(),   // fn(doc, version, diagnostics): a diagnostics result was accepted for exactly this version
 };
 
 const LSP_SEVERITY = { 1: 'error', 2: 'warning', 3: 'note', 4: 'note' };
@@ -87,6 +89,7 @@ async function lspStartProject(root) {
   if (session !== LSP.session) return;
   LSP.starting = false;
   LSP.active = !!(r && r.ok);
+  LSP.lastError = LSP.active ? null : (r?.reason || 'SourceKit did not start');
   LSP.pullDiagnostics = LSP.pullDiagnostics || !!(r?.pullDiagnostics || r?.capabilities?.diagnosticProvider);
   if (editor) editor.updateOptions({ wordBasedSuggestions: LSP.active ? 'off' : 'matchingDocuments' });
   renderBackgroundActivity();
@@ -127,8 +130,9 @@ function lspOpen(doc) {
   const uri = fileUri(doc.path);
   if (LSP.opened.has(uri)) return;
   const version = ++LSP.revision;
-  LSP.opened.set(uri, { version, doc, timer: null, dirty: false });
-  api.lspNotify('textDocument/didOpen', { textDocument: { uri, languageId: 'swift', version, text: sourceKitText(doc) } });
+  const text = sourceKitText(doc);
+  LSP.opened.set(uri, { version, doc, timer: null, dirty: false, sent: text });
+  api.lspNotify('textDocument/didOpen', { textDocument: { uri, languageId: 'swift', version, text } });
   requestLiveDiagnostics(doc);
 }
 
@@ -164,7 +168,8 @@ function lspFlush(doc) {
   if (!o.dirty) return;
   o.dirty = false;
   o.version = ++LSP.revision;
-  api.lspNotify('textDocument/didChange', { textDocument: { uri, version: o.version }, contentChanges: [{ text: sourceKitText(doc) }] });
+  o.sent = sourceKitText(doc);
+  api.lspNotify('textDocument/didChange', { textDocument: { uri, version: o.version }, contentChanges: [{ text: o.sent }] });
   requestLiveDiagnostics(doc);
 }
 
@@ -177,6 +182,9 @@ function lspSaved(doc) {
 }
 
 /** Make sure SourceKit has the latest text of a model before asking it something. */
+// SourceKit-LSP's default completion.maxResults
+const LSP_COMPLETION_CAP = 200;
+
 function lspReady(model) {
   const doc = docForModel(model);
   if (!lspWants(doc)) return null;
@@ -203,7 +211,11 @@ api.on('lsp:notification', msg => {
   else if (msg.method === '$/progress') onLspProgress(msg.params);
   else if (msg.method === 'swiftcode/status') {
     if (msg.params.state === 'stopped' && LSP.active) { lspStopProject(); }
-  } else if (msg.method === 'swiftcode/applyEdit') applyLspWorkspaceEdit(msg.params.edit);
+  } else if (msg.method === 'swiftcode/applyEdit') {
+    // SourceKit waits for this answer: applied is true only once the buffers really changed
+    applyLspWorkspaceEdit(msg.params?.edit).catch(e => ({ applied: false, failureReason: String(e?.message || e) }))
+      .then(r => { if (msg.requestId != null) api.lspApplyEditResult(msg.requestId, r); });
+  }
 });
 
 function clearLiveDiagnostics(doc) {
@@ -221,8 +233,17 @@ async function requestLiveDiagnostics(doc) {
   const entry = LSP.opened.get(uri);
   const version = entry.version;
   const request = entry.request = (entry.request || 0) + 1;
-  const result = await lspCall('textDocument/diagnostic', { textDocument: { uri } });
-  if (result?.kind === 'full' && entry.request === request && LSP.opened.get(uri) === entry) {
+  const r = await api.lspRequest('textDocument/diagnostic', { textDocument: { uri } });
+  const current = () => entry.request === request && LSP.opened.get(uri) === entry && !entry.dirty;
+  if (r?.error?.code === -32800) {
+    // cancelled so a completion list could show: ask again once typing and completing pause
+    clearTimeout(entry.retry);
+    const again = () => { if (!current()) return; if (Date.now() - LSP.lastCompletion < 600) entry.retry = setTimeout(again, 400); else requestLiveDiagnostics(doc); };
+    entry.retry = setTimeout(again, 600);
+    return;
+  }
+  const result = r && !r.error ? r.result : null;
+  if (result?.kind === 'full' && current()) {
     onLspDiagnostics({ uri, version, diagnostics: result.items });
   }
 }
@@ -253,6 +274,7 @@ function onLspDiagnostics(p) {
   const doc = S.docs.get(docKey(file));
   if (doc) applyDiagsToDoc(doc);
   refreshIssueViews();
+  for (const fn of LSP.listeners) { try { fn(open, entry.version, current); } catch (e) { console.error(e); } }
 }
 
 function onLspProgress(p) {
@@ -272,6 +294,7 @@ function renderBackgroundActivity() {
   else if (LSP.progress.size) text = [...LSP.progress.values()][0].replace(/^Indexing.*$/i, 'Indexing');
   el.textContent = text ? `| ${text}…` : '';
   el.classList.toggle('on', !!text);
+  window.renderSuggestState?.();
 }
 
 // ------------------------------------------------------------------ edits
@@ -280,21 +303,20 @@ function lspTextEditsToMonaco(edits) {
   return (edits || []).map(e => ({ range: fromLspRange(e.range), text: e.newText }));
 }
 
-/** Applies a WorkspaceEdit to the files (opening models for files that aren't loaded yet). */
+/** Applies a WorkspaceEdit SourceKit sent (workspace/applyEdit): every file is checked first, then all change as one undo step each.
+ *  Resolves { applied, failureReason }: nothing changes unless every file can take its edits. */
 async function applyLspWorkspaceEdit(edit) {
-  if (!edit) return 0;
-  const perFile = new Map();
-  for (const [uri, edits] of Object.entries(edit.changes || {})) perFile.set(uri, edits);
-  for (const dc of edit.documentChanges || []) if (dc.textDocument && dc.edits) perFile.set(dc.textDocument.uri, dc.edits);
-  let n = 0;
-  for (const [uri, edits] of perFile) {
-    const file = uriToPath(uri);
-    const doc = file && await ensureDoc(file);
-    if (!doc) continue;
-    doc.model.pushEditOperations([], lspTextEditsToMonaco(edits), () => null);
-    n += edits.length;
+  if (!edit) return { applied: false, failureReason: 'Empty edit' };
+  const plan = await planWorkspaceEdit(edit);
+  const done = plan.ok ? applyEditPlan(plan) : plan;
+  if (done.ok) {
+    flashAppliedChanges(done, { reveal: false });
+    for (const c of done.changes) if (!c.doc.model.isDisposed()) c.doc.model.deltaDecorations([c.decoration], []);
+    return { applied: true };
   }
-  return n;
+  // otherwise the refactoring the user picked would silently do nothing
+  toast(L(`Nie zastosowano zmiany od SourceKit: ${done.reason}. Spróbuj ponownie.`, `SourceKit's change was not applied: ${done.reason}. Try again.`));
+  return { applied: false, failureReason: done.reason };
 }
 
 // ------------------------------------------------------------------ Monaco providers
@@ -317,6 +339,7 @@ function lspInit(monaco) {
     async provideCompletionItems(model, position, context) {
       const t = lspReady(model);
       if (!t) return { suggestions: [] };
+      LSP.lastCompletion = Date.now();
       const res = await lspCall('textDocument/completion', {
         textDocument: { uri: t.uri }, position: toLspPos(position),
         context: { triggerKind: (context.triggerKind || 0) + 1, triggerCharacter: context.triggerCharacter },
@@ -334,11 +357,12 @@ function lspInit(monaco) {
           text = it.textEdit.newText;
         }
         return {
-          label: it.labelDetails ? { label: it.label, detail: it.labelDetails.detail, description: it.labelDetails.description } : it.label,
+          // the type on every row (Xcode's type column), not only on the selected one: Monaco shows label.description there
+          label: { label: it.label, detail: it.labelDetails?.detail, description: it.labelDetails?.description || it.detail || undefined },
           kind: kinds[it.kind] ?? monaco.languages.CompletionItemKind.Text,
-          detail: it.detail,
+          detail: it.detail || undefined,
           documentation: mdDoc(it.documentation),
-          insertText: text,
+          insertText: it.insertTextFormat === 2 ? xcodePlaceholders(text) : text,
           insertTextRules: it.insertTextFormat === 2 ? SnippetRule : 0,
           range,
           sortText: it.sortText,
@@ -348,7 +372,11 @@ function lspInit(monaco) {
           additionalTextEdits: it.additionalTextEdits ? lspTextEditsToMonaco(it.additionalTextEdits) : undefined,
         };
       });
-      return { suggestions, incomplete: !Array.isArray(res) && !!res.isIncomplete };
+      // SourceKit filters on its side and always says "incomplete", so Monaco hid the list and asked again on every
+      // keystroke (1–2 s of nothing while typing a word). A list under SourceKit's cap (200) already holds everything that
+      // can match a longer prefix: the editor then narrows it at once, like Xcode. A capped list is still asked again.
+      const capped = items.length >= LSP_COMPLETION_CAP;
+      return { suggestions, incomplete: !Array.isArray(res) && !!res.isIncomplete && capped };
     },
   });
 

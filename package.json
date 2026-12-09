@@ -1,7 +1,7 @@
 {
   "name": "winswift-studio",
   "productName": "WinSwift Studio",
-  "version": "1.6.4",
+  "version": "1.8.1",
   "description": "Build iPhone apps in Swift and SwiftUI on Windows 10 and 11 - an Xcode-style IDE with an iPhone simulator, live previews and a debugger",
   "main": "main.js",
   "author": "BiNoX",
@@ -37,7 +37,7 @@
   "build": {
     "appId": "local.swiftcode.ide",
     "productName": "WinSwift Studio",
-    "copyright": "MIT License — WinSwift Studio",
+    "copyright": "MIT License â€” WinSwift Studio",
     "asar": false,
     "electronLanguages": [
       "en-US",
@@ -57,6 +57,7 @@
       "packages.js",
       "activation.js",
       "updater.js",
+      "setup.js",
       "package.json",
       "LICENSE",
       "runtime/**/*",

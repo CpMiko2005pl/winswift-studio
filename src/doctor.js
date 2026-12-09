@@ -3,11 +3,17 @@
 // the project's packages), shows each result as it finishes, and offers the fix — install, repair, fetch.
 // The checks and fixes run in main.js (doctor:check / doctor:fix); this file words them in the UI language.
 
-const DOCTOR = { results: new Map(), scanning: false, fixing: null, scannedAt: 0, host: null };
+const DOCTOR = { results: new Map(), scanning: false, fixing: null, scannedAt: 0, host: null, ids: null };
+// the system the checks and the setup are about (main.js has a set per platform: doctor:list)
+const OS_KIND = /Win/i.test(navigator.platform) ? 'win' : /Mac/i.test(navigator.platform) ? 'mac' : 'linux';
+// the parts the setup sheet installs (setup-ui.js); other fixes run here
+const SETUP_FIXES = ['toolchain', 'buildtools', 'winsdk', 'git', 'syslibs', 'clt'];
 
 const DOCTOR_CHECKS = [
   ['swift', () => L('Kompilator Swift', 'Swift compiler')],
   ['stdlib', () => L('Biblioteki Swift (Foundation, Dispatch)', 'Swift libraries (Foundation, Dispatch)')],
+  ['clt', () => 'Xcode Command Line Tools'],
+  ['syslibs', () => L('Pakiety systemowe (linker, glibc, libstdc++, curl, xml2, git)', 'System packages (linker, glibc, libstdc++, curl, xml2, git)')],
   ['msvc', () => 'Visual Studio Build Tools (C++, linker)'],
   ['winsdk', () => 'Windows SDK'],
   ['compile', () => L('Próbna kompilacja i uruchomienie', 'Test build and run')],
@@ -21,7 +27,7 @@ const DOCTOR_CHECKS = [
 ];
 
 // the order "Fix All" goes in: the compiler first, the project last
-const DOCTOR_FIX_ORDER = ['toolchain', 'buildtools', 'winsdk', 'git', 'restart-lsp', 'resolve', 'build', 'devmode'];
+const DOCTOR_FIX_ORDER = ['clt', 'syslibs', 'toolchain', 'buildtools', 'winsdk', 'git', 'restart-lsp', 'resolve', 'build', 'devmode'];
 
 function doctorFixLabel(fix) {
   return {
@@ -35,11 +41,19 @@ function doctorFixLabel(fix) {
     build: L('Zbuduj pakiety', 'Build Packages'),
     'open-manifest': L('Otwórz Package.swift', 'Open Package.swift'),
     'restart-lsp': L('Uruchom ponownie', 'Restart'),
+    syslibs: L('Doinstaluj pakiety', 'Install Packages'),
+    clt: L('Zainstaluj narzędzia Xcode', 'Install Xcode Tools'),
   }[fix] || '';
 }
 
-/** What a result means, in words: { text, log } */
+/** What a result means, in words: { text, log } — tools have no .exe outside Windows */
 function doctorDetail(id, r) {
+  const d = doctorDetailText(id, r);
+  if (OS_KIND !== 'win' && d.text) d.text = d.text.replace(/\.exe\b/g, '');
+  return d;
+}
+
+function doctorDetailText(id, r) {
   const d = r.data || {};
   const skipped = L('Pominięte — najpierw potrzebny jest kompilator Swift.', 'Skipped — the Swift compiler is needed first.');
   switch (id) {
@@ -50,8 +64,10 @@ function doctorDetail(id, r) {
     case 'stdlib':
       if (r.status === 'skip') return { text: skipped };
       if (r.status === 'ok') return { text: L(`${d.count} modułów w ${d.path}`, `${d.count} modules in ${d.path}`) };
-      return d.missing ? { text: L(`Brakuje modułów: ${d.missing.join(', ')}. Instalacja Swift jest niepełna.`, `Missing modules: ${d.missing.join(', ')}. The Swift installation is incomplete.`) }
-        : { text: L('Nie znaleziono platformy Windows dla Swift (SDKROOT). Instalacja Swift jest niepełna.', 'The Swift Windows platform (SDKROOT) was not found. The Swift installation is incomplete.') };
+      if (d.missing) return { text: L(`Brakuje modułów: ${d.missing.join(', ')}. Instalacja Swift jest niepełna.`, `Missing modules: ${d.missing.join(', ')}. The Swift installation is incomplete.`) };
+      if (OS_KIND === 'mac') return { text: L('Nie znaleziono SDK macOS z Foundation. Zainstaluj ponownie narzędzia wiersza poleceń Xcode.', 'The macOS SDK with Foundation was not found. Reinstall the Xcode Command Line Tools.') };
+      if (OS_KIND !== 'win') return { text: L('Nie znaleziono bibliotek Swift (Foundation, Dispatch) obok kompilatora. Instalacja Swift jest niepełna.', 'The Swift libraries (Foundation, Dispatch) were not found next to the compiler. The Swift installation is incomplete.') };
+      return { text: L('Nie znaleziono platformy Windows dla Swift (SDKROOT). Instalacja Swift jest niepełna.', 'The Swift Windows platform (SDKROOT) was not found. The Swift installation is incomplete.') };
     case 'msvc':
       return r.status === 'ok' ? { text: d.path }
         : { text: L('Brak kompilatora C++ i linkera Microsoft (MSVC). Swift potrzebuje ich do linkowania programów.', 'The Microsoft C++ compiler and linker (MSVC) are missing. Swift needs them to link programs.') };
@@ -66,7 +82,10 @@ function doctorDetail(id, r) {
         msvc: L('Linkowanie nie powiodło się — brakuje narzędzi C++ (MSVC).', 'Linking failed — the C++ tools (MSVC) are missing.'),
         winsdk: L('Brakuje nagłówków lub bibliotek Windows SDK.', 'Windows SDK headers or libraries are missing.'),
         stdlib: L('Kompilator nie widzi bibliotek Swift (Foundation).', 'The compiler cannot see the Swift libraries (Foundation).'),
-        runtime: L('Program się zbudował, ale nie znalazł bibliotek DLL Swift przy uruchomieniu.', 'The program was built but did not find the Swift DLLs when it started.'),
+        runtime: OS_KIND === 'win' ? L('Program się zbudował, ale nie znalazł bibliotek DLL Swift przy uruchomieniu.', 'The program was built but did not find the Swift DLLs when it started.')
+          : L('Program się zbudował, ale nie znalazł bibliotek Swift przy uruchomieniu.', 'The program was built but did not find the Swift libraries when it started.'),
+        syslibs: L('Linkowanie nie powiodło się — brakuje pakietów systemowych (linker, libc6-dev, libstdc++).', 'Linking failed — system packages are missing (linker, libc6-dev, libstdc++).'),
+        clt: L('Brakuje narzędzi wiersza poleceń Xcode (linker, SDK macOS).', 'The Xcode Command Line Tools are missing (linker, macOS SDK).'),
         run: L('Program się zbudował, ale nie wypisał oczekiwanego wyniku.', 'The program was built but did not print the expected output.'),
         internal: L('Sprawdzenie nie powiodło się.', 'The check failed.'),
       }[d.cause] || L('Kompilacja nie powiodła się.', 'The build failed.');
@@ -85,6 +104,13 @@ function doctorDetail(id, r) {
     case 'format':
       if (r.status === 'skip') return { text: skipped };
       return r.status === 'ok' ? { text: d.path } : { text: L('Brak swift-format — nie zadziała Formatuj plik ani formatowanie przy zapisie.', 'swift-format is missing — Format File and formatting on save will not work.') };
+    case 'syslibs':
+      if (r.status === 'skip') return { text: L('Pominięte — ten system nie używa pakietów .deb (zainstaluj zależności Swifta menedżerem pakietów).', 'Skipped — this system does not use .deb packages (install Swift’s dependencies with your package manager).') };
+      if (r.status === 'ok') return { text: L(`Zainstalowane (${d.count} pakietów).`, `Installed (${d.count} packages).`) };
+      return { text: L(`Brakuje pakietów: ${d.missing.join(', ')}.`, `Missing packages: ${d.missing.join(', ')}.`) };
+    case 'clt':
+      if (r.status === 'ok') return { text: d.path };
+      return { text: L('Brak narzędzi wiersza poleceń Xcode — z nimi przychodzą Swift, clang, linker i git.', 'The Xcode Command Line Tools are missing — they bring Swift, clang, the linker and git.') };
     case 'git':
       return r.status === 'ok' ? { text: d.path } : { text: L('Brak Git — nie da się pobierać pakietów Swift ani używać kontroli wersji.', 'Git is missing — Swift packages cannot be fetched and source control does not work.') };
     case 'winget':
@@ -116,9 +142,10 @@ async function doctorScan() {
   if (DOCTOR.scanning) return;
   DOCTOR.scanning = true;
   DOCTOR.results.clear();
+  if (!DOCTOR.ids) DOCTOR.ids = (api.doctorList ? await api.doctorList().catch(() => null) : null) || DOCTOR_CHECKS.map(([id]) => id).filter(id => !['clt', 'syslibs'].includes(id));
   renderDoctor();
   try {
-    for (const [id] of DOCTOR_CHECKS) {
+    for (const [id] of doctorChecks()) {
       DOCTOR.current = id;
       renderDoctor();
       await doctorRunCheck(id);
@@ -131,8 +158,13 @@ async function doctorScan() {
   }
 }
 
+/** The checks of this platform, in order. */
+function doctorChecks() {
+  return DOCTOR.ids ? DOCTOR_CHECKS.filter(([id]) => DOCTOR.ids.includes(id)) : DOCTOR_CHECKS;
+}
+
 function doctorProblems() {
-  return DOCTOR_CHECKS.map(([id]) => [id, DOCTOR.results.get(id)]).filter(([, r]) => r && (r.status === 'error' || r.status === 'warn'));
+  return doctorChecks().map(([id]) => [id, DOCTOR.results.get(id)]).filter(([, r]) => r && (r.status === 'error' || r.status === 'warn'));
 }
 
 /** Runs one fix; renderer-side ones (SourceKit, the build, the manifest) are done here. */
@@ -142,7 +174,7 @@ async function doctorFix(fix) {
   renderDoctor();
   let res = { ok: true };
   try {
-    if (['toolchain', 'buildtools', 'winsdk', 'git'].includes(fix)) { $('#settings-ov')?.remove(); startSetup([fix], { force: true }); return; }
+    if (SETUP_FIXES.includes(fix)) { $('#settings-ov')?.remove(); startSetup([fix], { force: true }); return; }
     if (fix === 'restart-lsp') await restartSourceKit();
     else if (fix === 'build') { $('#settings-ov')?.remove(); runAction('build'); return; }
     else if (fix === 'open-manifest') { $('#settings-ov')?.remove(); openFile(S.root + '\\Package.swift'); return; }
@@ -156,7 +188,7 @@ async function doctorFix(fix) {
   else DOCTOR.note = '';
   if (res.opened) { renderDoctor(); return; }
   // the toolchain may have moved: the status bar, SourceKit and the next build use the new one
-  if (['toolchain', 'buildtools', 'winsdk', 'git'].includes(fix)) await updateToolchainLabel?.(true);
+  if (SETUP_FIXES.includes(fix)) await updateToolchainLabel?.(true);
   await doctorScan();
 }
 
@@ -166,7 +198,7 @@ async function doctorFixAll() {
     .filter(f => f !== 'devmode' && f !== 'build' && f !== 'open-manifest');
   if (DOCTOR.fixing || !fixes.length) return;
   // installs go to the setup sheet (one % for all of them); the rest is fixed here
-  const installs = fixes.filter(f => ['toolchain', 'buildtools', 'winsdk', 'git'].includes(f));
+  const installs = fixes.filter(f => SETUP_FIXES.includes(f));
   if (installs.length) { $('#settings-ov')?.remove(); startSetup(installs); return; }
   for (const f of fixes) {
     DOCTOR.fixing = f;
@@ -194,7 +226,7 @@ function renderDoctor() {
   const host = DOCTOR.host;
   if (!host || !host.isConnected || settingsTab !== 'doctor') return;
   const busy = DOCTOR.scanning || !!DOCTOR.fixing;
-  const rows = DOCTOR_CHECKS.map(([id, title]) => {
+  const rows = doctorChecks().map(([id, title]) => {
     const r = DOCTOR.results.get(id);
     const running = DOCTOR.current === id;
     const st = r ? r.status : running ? 'run' : 'wait';
@@ -245,7 +277,7 @@ api.on('doctor:progress', ({ text }) => {
 async function conDoctor() {
   conOut(L('Skanuję środowisko Swift…', 'Scanning the Swift setup…'), 'c-sys');
   await doctorScan();
-  for (const [id, title] of DOCTOR_CHECKS) {
+  for (const [id, title] of doctorChecks()) {
     const r = DOCTOR.results.get(id);
     if (!r) continue;
     const det = doctorDetail(id, r);

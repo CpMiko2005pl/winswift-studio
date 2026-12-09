@@ -13,6 +13,11 @@ const { spawn, execFile } = require('child_process');
 const WEIGHT = { toolchain: 50, buildtools: 30, winsdk: 12, git: 8 };
 const ORDER = ['toolchain', 'buildtools', 'winsdk', 'git'];
 const DIR = path.join(os.tmpdir(), 'WinSwift-Setup');
+// disk space a part needs on the system drive while it installs (download + installed files), in GB
+const NEED_GB = { toolchain: 5, buildtools: 4, winsdk: 2, git: 0.5 };
+function freeBytes(dir) {
+  try { const s = fs.statfsSync(dir); return s.bavail * s.bsize; } catch { return null; }
+}
 const headers = () => ({ 'User-Agent': `WinSwift-Studio/${app.getVersion()}` });
 
 // test hook (SWIFTCODE_DEBUG=1 + SWIFTCODE_SETUP_ROOT): Git and the SDK go to a test folder, not the real places
@@ -183,6 +188,12 @@ async function runSetup(ids, { onProgress, stillNeeded, afterPart, force = false
     if (!force && stillNeeded && !(await stillNeeded(part.id))) { part.state = 'skip'; part.pct = 100; emit(true); continue; }
     part.state = 'run';
     emit(true);
+    // a full disk breaks the installers half-way (and Windows with them): say so before downloading
+    const free = freeBytes(DIR), need = NEED_GB[part.id] * 1073741824;
+    if (free != null && free < need) {
+      part.state = 'error'; part.error = 'space:' + Math.max(1, Math.ceil((need - free) / 1073741824)); emit(true);
+      continue;
+    }
     const update = patch => { Object.assign(part, patch); if (patch.pct != null) part.pct = Math.max(0, Math.min(100, patch.pct)); emit(false); };
     try {
       await INSTALL[part.id](part, update, { swiftVersion });

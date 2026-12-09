@@ -10,9 +10,14 @@ const SETUP_NAMES = {
   buildtools: () => 'Visual Studio Build Tools (C++)',
   winsdk: () => 'Windows SDK',
   git: () => 'Git',
+  syslibs: () => L('Pakiety systemowe Ubuntu', 'Ubuntu system packages'),
+  clt: () => 'Xcode Command Line Tools',
 };
 const SETUP_NOTES = {
-  toolchain: () => L('Oficjalny Swift dla Windows ze swift.org — około 2 GB, bez uprawnień administratora.', 'The official Swift for Windows from swift.org — about 2 GB, no administrator rights.'),
+  toolchain: () => OS_KIND === 'linux' ? L('Oficjalny Swift dla Ubuntu ze swift.org — około 1 GB, tylko dla Ciebie, bez hasła.', 'The official Swift for Ubuntu from swift.org — about 1 GB, just for you, no password.')
+    : L('Oficjalny Swift dla Windows ze swift.org — około 2 GB, bez uprawnień administratora.', 'The official Swift for Windows from swift.org — about 2 GB, no administrator rights.'),
+  syslibs: () => L('Linker, biblioteki i git z repozytorium Ubuntu. System zapyta o hasło administratora.', 'The linker, libraries and git from Ubuntu’s archive. The system asks for the administrator password.'),
+  clt: () => L('Swift, clang i git od Apple. macOS pokaże własne okno instalacji.', 'Swift, clang and git from Apple. macOS shows its own installer window.'),
   buildtools: () => L('Linker i biblioteki C++ od Microsoftu. Windows zapyta o zgodę administratora i pokaże własne okno postępu.', 'Microsoft’s C++ linker and libraries. Windows asks for administrator consent and shows its own progress window.'),
   winsdk: () => L('Nagłówki i biblioteki systemu Windows — instalowane tylko dla Ciebie.', 'Windows system headers and libraries — installed just for you.'),
   git: () => L('Do pobierania pakietów Swift i kontroli wersji.', 'For Swift packages and source control.'),
@@ -40,6 +45,7 @@ function setupPartStatus(p) {
     case 'missing': return L('Brakuje', 'Missing');
     case 'error': return L('Błąd', 'Failed');
   }
+  if (p.phase === 'wait-apple') return L('Czekam na instalator Apple…', 'Waiting for Apple’s installer…');
   if (p.phase === 'install') return (p.approx ? '≈ ' : '') + L(`Instaluję… ${pct}`, `Installing… ${pct}`);
   return L(`Pobieram… ${pct}`, `Downloading… ${pct}`);
 }
@@ -64,7 +70,9 @@ function renderSetup() {
   const rows = s.parts.map(p => `<div class="su-row su-${p.state}">
       <div class="su-line"><b>${esc(SETUP_NAMES[p.id]())}</b><span class="su-st">${esc(setupPartStatus(p))}</span></div>
       <div class="upd-bar"><div style="width:${p.state === 'skip' ? 100 : p.pct}%"></div></div>
-      <div class="su-note">${esc(p.state === 'error' ? p.error === 'uac' ? L('Nie udzielono zgody administratora (UAC).', 'Administrator consent (UAC) was not given.') : p.error : p.text || SETUP_NOTES[p.id]())}</div>
+      <div class="su-note">${esc(p.state === 'error' ? p.error === 'uac' ? L('Nie udzielono zgody administratora (UAC).', 'Administrator consent (UAC) was not given.') : p.error === 'auth' ? L('Nie podano hasła administratora — instalacja pakietów się nie odbyła.', 'The administrator password was not given — the packages were not installed.')
+      : /^space:/.test(p.error) ? L(`Za mało miejsca na dysku — brakuje około ${p.error.slice(6)} GB. Zwolnij miejsce i spróbuj ponownie.`, `Not enough disk space — about ${p.error.slice(6)} GB more is needed. Free some space and try again.`)
+      : /^nopkexec:/.test(p.error) ? L(`Ten system nie może zapytać o hasło (brak pkexec). Zainstaluj pakiety w terminalu: sudo apt-get install ${p.error.slice(9)}`, `This system cannot ask for the password (pkexec is missing). Install the packages in a terminal: sudo apt-get install ${p.error.slice(9)}`) : p.error : p.text || SETUP_NOTES[p.id]())}</div>
     </div>`).join('');
   box.innerHTML = `
     <div class="sheet-title">${esc(title)}</div>

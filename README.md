@@ -4,12 +4,12 @@
 
 <p align="center">🌐 <a href="https://winswift.tacticalops.fun/"><b>winswift.tacticalops.fun</b></a> · <a href="https://winswift.tacticalops.fun/en/">English</a></p>
 
-<p align="center"><b>Twórz aplikacje na iPhone'a w Swift i SwiftUI — na Windows 10 i 11.</b><br>
-Build iPhone apps in Swift &amp; SwiftUI on Windows — an Xcode-style IDE with an iPhone simulator, live previews and a debugger.</p>
+<p align="center"><b>Twórz aplikacje na iPhone'a w Swift i SwiftUI na Windows 10/11 lub na Linuksie (Ubuntu 24.04 x86_64).</b><br>
+Build iPhone apps in Swift &amp; SwiftUI on Windows or Linux with an iPhone simulator, live previews and a debugger.</p>
 
 <p align="center">
-  <a href="https://github.com/CpMiko2005pl/winswift-studio/releases/latest"><img src="https://img.shields.io/github/v/release/CpMiko2005pl/winswift-studio?label=Pobierz%20%2F%20Download&style=for-the-badge&color=0a84ff" alt="Download"></a>
-  <img src="https://img.shields.io/badge/Windows-10%20%7C%2011-0078D6?style=for-the-badge&logo=windows" alt="Windows 10 | 11">
+  <a href="https://github.com/CpMiko2005pl/winswift-studio/releases/latest/download/WinSwift-Studio-Setup.exe"><img src="https://img.shields.io/badge/Pobierz-Windows%20(.exe)-0078D6?style=for-the-badge" alt="Pobierz na Windows (.exe)"></a>
+  <a href="https://winswift.tacticalops.fun/linux/amd64/winswift-studio-linux_1.0.0_amd64.deb"><img src="https://img.shields.io/badge/Pobierz-Linux%20(.deb)-E95420?style=for-the-badge" alt="Pobierz na Linux (.deb)"></a>
   <img src="https://img.shields.io/badge/Swift-6-F05138?style=for-the-badge&logo=swift&logoColor=white" alt="Swift 6">
   <img src="https://img.shields.io/badge/license-MIT-green?style=for-the-badge" alt="MIT">
   <a href="https://winswift.tacticalops.fun/"><img src="https://img.shields.io/badge/strona-winswift.tacticalops.fun-8b5cf6?style=for-the-badge" alt="Strona projektu"></a>
@@ -26,9 +26,9 @@ Build iPhone apps in Swift &amp; SwiftUI on Windows — an Xcode-style IDE with 
 
 <p align="center"><img src="docs/screenshots/canvas.png" width="860" alt="Edytor SwiftUI z podglądem Canvas"></p>
 
-## Instalacja — 3 kroki
+## Instalacja na Windows
 
-1. Pobierz instalator **[WinSwift-Studio-Setup.exe](https://github.com/CpMiko2005pl/winswift-studio/releases/latest)** (sekcja *Releases → Assets*), uruchom go i kliknij **Dalej → Zainstaluj**. Bez uprawnień administratora; skróty pojawią się na pulpicie i w menu Start.
+1. Pobierz instalator **[WinSwift-Studio-Setup.exe](https://github.com/CpMiko2005pl/winswift-studio/releases/latest/download/WinSwift-Studio-Setup.exe)**, uruchom go i kliknij **Dalej → Zainstaluj**. Bez uprawnień administratora; skróty pojawią się na pulpicie i w menu Start.
 2. Przy pierwszym uruchomieniu kliknij **Install Swift…** — program sam zainstaluje kompilator Swift i Visual Studio Build Tools (przez winget; Windows raz zapyta o zgodę administratora). Gdy skończy, kliknij **Retry**.
 3. *Create New Project… → iOS → App* i **Ctrl+R** — aplikacja uruchomi się w symulatorze iPhone'a (pierwsze uruchomienie buduje bibliotekę SwiftUI, ok. 1–2 min).
 

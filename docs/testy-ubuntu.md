@@ -37,3 +37,16 @@ Pakiet wydania to `winswift-studio-linux_1.0.0_amd64.deb`. Jego SHA-256 wynosi `
 - **Licencje i dystrybucja.** Pełny test edycji i kompilacji wykonano w trybie deweloperskim. Test zainstalowanego wydania obejmował start i blokadę licencyjną. Zakup, produkcyjny trial i aktywacja płatnego klucza klienta pozostają do sprawdzenia. Identyfikator urządzenia Linux bazuje na /etc/machine-id. Przeniesienie licencji przypisanej do komputera Windows podlega dotychczasowym regułom dezaktywacji brokera.
 - **Aktualizacje.** [Manifest kanału linux-amd64](https://winswift.tacticalops.fun/linux/amd64/update.json) oraz [pakiet 1.0.0](https://winswift.tacticalops.fun/linux/amd64/winswift-studio-linux_1.0.0_amd64.deb) są opublikowane. 9 grudnia 2026 pobrano cały pakiet z publicznego adresu (110 468 986 bajtów) i potwierdzono sumę SHA-256 z manifestu. Odrzucenie uszkodzonej treści sprawdzono na danych testowych. Przejście między dwoma opublikowanymi wydaniami wymaga publikacji kolejnej wersji IDE dla Ubuntu.
 - **Zakres platformy.** Podgląd korzysta z implementacji SwiftUI projektu. Testy obejmują Ubuntu amd64 i wskazany toolchain. Podpisywanie aplikacji iOS, archiwizacja na urządzenie Apple, inne dystrybucje i arm64 leżą poza tym wydaniem.
+
+## Wydanie 1.1.0 (UNSTABLE)
+
+Wersja 1.1.0 przenosi do Ubuntu zmiany z Windows 1.8.1: automatyczną instalację z procentami, procent kompilacji obok przycisku Start, Ustawienia ▸ Diagnostyka, konsolę, 9 języków, podpowiedzi jak w Xcode i Fix-it. Manifest ma pole `label: "unstable"`, więc arkusz aktualizacji pokazuje oznaczenie wersji testowej. Aktualizacja nie jest wymagana.
+
+Sprawdzono 9 grudnia 2026:
+
+- **Testy Node w Ubuntu 24.04 (WinSwift-Noble):** 30/30. Ścieżki POSIX w Fix-it i podpowiedziach są poprawione (wcześniej `insideProject` zakładał separator `\`).
+- **Diagnostyka:** moduły `Swift` i `Dispatch` są szukane także w `lib/swift/linux/<arch>`. Brakujące pakiety apt są wykrywane przez `dpkg-query`.
+- **Instalacja Swift:** pobieranie ze swift.org z procentami (0–80%) i rozpakowanie strumieniowe przez `tar` z procentami (80–100%) do `~/.local/share/winswift-studio-linux/swift`. Pełną ścieżkę z podmianą katalogu sprawdzono na archiwum testowym. Prawdziwe pobieranie 1074 MB doszło do etapu rozpakowania. Brak miejsca jest teraz wykrywany przed pobieraniem (potrzeba około 6 GB) i zgłaszany jasnym komunikatem.
+- **Pakiety systemowe:** `pkexec apt-get` z procentami z `APT::Status-Fd`. Brak pkexec i odmowa hasła dają czytelne komunikaty. Pakiet .deb ma te zależności w polu Recommends, więc `apt install ./…deb` instaluje je od razu. Sprawdzono to aktualizacją 1.0.0 → 1.1.0 w czystym WinSwift-QA: doinstalowały się pkexec, libc6-dev, zlib1g-dev i pozostałe.
+- **Zainstalowany pakiet (WinSwift-QA):** wersja 1.1.0 startuje, diagnostyka zgłasza tylko brak kompilatora, a arkusz „Getting WinSwift Studio ready” pobiera Swift z procentami. Przycisk Anuluj przerywa pobieranie.
+- **Publikacja:** pakiet i manifest leżą w `https://winswift.tacticalops.fun/linux/amd64/`. Suma SHA-256 była sprawdzona na serwerze przed podmianą manifestu. Poprzedni manifest zachowano jako `update-1.0.0.json`.

@@ -44,16 +44,21 @@ Maintainer: WinSwift Studio <maintainer@localhost>
 Section: devel
 Priority: optional
 Depends: libgtk-3-0t64, libnss3, libasound2t64, libgbm1, libxtst6, libxss1, libdrm2, libxkbcommon0, libx11-xcb1, libatk-bridge2.0-0t64, libsecret-1-0, ca-certificates
-Recommends: git, gnome-keyring
+Recommends: git, gnome-keyring, pkexec, binutils, gnupg2, libc6-dev, libcurl4-openssl-dev, libedit2, libgcc-13-dev, libncurses-dev, libpython3-dev, libsqlite3-0, libstdc++-13-dev, libxml2-dev, libz3-dev, pkg-config, tzdata, unzip, zlib1g-dev
 Description: Swift and SwiftUI development studio for Ubuntu
- Requires a separately installed Swift toolchain for compilation and diagnostics.
+ The recommended packages are what the official Swift toolchain needs; on first start
+ the studio downloads Swift from swift.org into the user's data folder, with progress.
 EOF
 deb="dist/${name}_${version}_amd64.deb"
 dpkg-deb --root-owner-group -Zzstd -z3 --build "$root" "$deb"
+# WINSWIFT_NOTES / WINSWIFT_NOTES_EN: files with the changelog shown in the update sheet; WINSWIFT_LABEL=unstable marks a test version
 node - "$deb" "$version" <<'JS'
 const fs = require('fs'), path = require('path'), crypto = require('crypto');
 const [file, version] = process.argv.slice(2);
 const url = 'https://winswift.tacticalops.fun/linux/amd64/' + path.basename(file);
 const sha256 = crypto.createHash('sha256').update(fs.readFileSync(file)).digest('hex');
-fs.writeFileSync('dist/update.json', JSON.stringify({ channel: 'linux-amd64', version, url, sha256 }, null, 2) + '\n');
+const text = v => (v && fs.existsSync(v) ? fs.readFileSync(v, 'utf8').trim() : undefined);
+const label = /^[a-z]{1,16}$/.test(process.env.WINSWIFT_LABEL || '') ? process.env.WINSWIFT_LABEL : undefined;
+fs.writeFileSync('dist/update.json', JSON.stringify({ channel: 'linux-amd64', version, url, sha256, label,
+  notes: text(process.env.WINSWIFT_NOTES), notes_en: text(process.env.WINSWIFT_NOTES_EN) }, null, 2) + '\n');
 JS

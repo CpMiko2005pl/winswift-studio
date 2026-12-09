@@ -11,7 +11,10 @@ const basename = p => p.split(/[\\/]/).pop();
 const dirname = p => p.replace(/[\\/][^\\/]*$/, '');
 const sep = '/';
 const debounce = (fn, ms) => { let t; return (...a) => { clearTimeout(t); t = setTimeout(() => fn(...a), ms); }; };
-const timeLabel = d => `Today at ${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+const clockLabel = d => `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+const timeLabel = d => tr(`Today at ${clockLabel(d)}`);
+// a status template in the UI language with <b>…</b> parts filled in: fmtStatus('Building {0}…', name)
+const fmtStatus = (en, ...parts) => tr(en).replace(/\{(\d)\}/g, (_, i) => parts[+i] ?? '');
 
 applyIcons();
 
@@ -70,7 +73,9 @@ window.MonacoEnvironment = {
   getWorkerUrl: () => new URL('../node_modules/monaco-editor/min/vs/base/worker/workerMain.js', location.href).href,
 };
 
-require(['vs/editor/editor.main'], async () => {
+// Monaco's own texts in the UI language when it has them (find widget, context menu…)
+const monacoBoot = cb => (I18N.monacoNls ? require([I18N.monacoNls], () => require(['vs/editor/editor.main'], cb), () => require(['vs/editor/editor.main'], cb)) : require(['vs/editor/editor.main'], cb));
+monacoBoot(async () => {
   monaco = window.monaco;
   registerSwift(monaco);
   // Localizable.strings: "key" = "value"; with comments
@@ -93,12 +98,27 @@ require(['vs/editor/editor.main'], async () => {
   initBreakpointGutter();
   initDebugHover();
   registerEditorActions();
+  initFixEntryPoints();
+  initSuggestHelp();
+  initPlaceholders();
   await init();
 });
 
 function languageFor(p) {
   const ext = (p.match(/\.([^.\\/]+)$/) || [])[1]?.toLowerCase();
   return { swift: SWIFT_LANG, json: 'json', strings: 'strings', stringsdict: 'xml', xcstrings: 'json', md: 'markdown', js: 'javascript', ts: 'typescript', html: 'html', css: 'css', c: 'c', h: 'c', cpp: 'cpp', hpp: 'cpp', m: 'objective-c', py: 'python', yml: 'yaml', yaml: 'yaml', xml: 'xml', plist: 'xml', sh: 'shell', ps1: 'powershell', bat: 'bat', ini: 'ini', toml: 'ini' }[ext] || 'plaintext';
+}
+
+// Every Monaco editor re-points the shared hover factory at its own services. The short-lived diff
+// editors (Compare with Saved Version, the fix preview) die with theirs, and the next list that needs
+// a hover — the Ctrl+Shift+A quick-fix menu — then opened empty. Keep the main editor's factory for good.
+function pinHoverDelegates() {
+  try {
+    const hover = require('vs/base/browser/ui/hover/hoverDelegateFactory');
+    hover.getDefaultHoverDelegate('mouse');
+    hover.getDefaultHoverDelegate('element');
+    hover.setHoverDelegateFactory = () => {};
+  } catch (e) { console.warn('hover delegates not pinned', e); }
 }
 
 function createEditor() {
@@ -131,13 +151,15 @@ function createEditor() {
     renderWhitespace: setting('invisibles') ? 'all' : 'none',
     renderControlCharacters: !!setting('invisibles'),
     quickSuggestions: { other: true, comments: false, strings: false },
-    suggest: { showWords: true, preview: true },
+    // like Xcode: "case" finds uppercased(), the selected item's text shows inline, its docs beside the list
+    suggest: { showWords: true, preview: true, matchOnWordStartOnly: false, showStatusBar: false },
     occurrencesHighlight: 'singleFile',
     showFoldingControls: 'mouseover',
     contextmenu: true,
     mouseWheelZoom: true,
     scrollbar: { verticalScrollbarSize: 12, horizontalScrollbarSize: 12, useShadows: false },
   });
+  pinHoverDelegates();
 
   monaco.editor.registerEditorOpener({
     openCodeEditor(_source, resource, selectionOrPosition) {
@@ -208,6 +230,10 @@ function onDocChanged(doc, e) {
   noteIssueEdit(doc, e);
   const wasDirty = doc._dirty;
   doc._dirty = isDirty(doc);
+  if (!wasDirty && doc._dirty && !setting('seenCompareTip') && doc === activeDoc() && editor.hasTextFocus() && !overlayOpen()) {
+    setSetting('seenCompareTip', true);
+    toast(compareTip(), 8000);
+  }
   if (S.previewTab === doc.key && doc._dirty) { S.previewTab = null; renderTabs(); }
   if (wasDirty !== doc._dirty) { renderTabs(); markTreeDirty(); }
   lspChanged(doc);
@@ -326,6 +352,7 @@ function activate(key) {
   renderInspector();
   renderQuickHelp();
   saveProjectState();
+  window.renderSuggestState?.();
   if (doc.kind === 'file' && canvasShown()) refreshCanvasSoon();
 }
 const refreshCanvasSoon = debounce(() => refreshCanvas(), 300);
@@ -404,15 +431,17 @@ $('#tabbar').addEventListener('contextmenu', async e => {
   if (!tab) return;
   const key = tab.dataset.key;
   const doc = S.docs.get(key);
-  const id = await api.popupMenu([
+  const id = await popupMenu([
     { id: 'close', label: 'Close Tab', accel: 'CmdOrCtrl+W' },
     { id: 'others', label: 'Close Other Tabs' },
     { id: 'all', label: 'Close All Tabs' },
     { type: 'separator' },
+    { id: 'compare-saved', label: 'Compare with Saved Version…', enabled: doc?.kind === 'file' },
     { id: 'reveal', label: 'Show in Project Navigator', enabled: doc?.kind === 'file' },
     { id: 'explorer', label: 'Show in Explorer', enabled: doc?.kind === 'file' },
   ], e.clientX, e.clientY);
   if (id === 'close') closeTab(key);
+  if (id === 'compare-saved') await compareWithSaved(doc);
   if (id === 'others') for (const k of [...S.tabs]) if (k !== key) { if (!(await closeTab(k))) break; }
   if (id === 'all') for (const k of [...S.tabs]) { if (!(await closeTab(k))) break; }
   if (id === 'reveal') { showNav('project'); revealInTree(doc.path, true); }
@@ -449,7 +478,7 @@ $('#jb-fwd').onclick = () => goHistory(1);
 // Xcode's "Adjust Editor Options" (≡ at the right of the jump bar)
 $('#jb-opts').onclick = async e => {
   const r = e.currentTarget.getBoundingClientRect();
-  const id = await api.popupMenu([
+  const id = await popupMenu([
     { id: 'toggle-canvas', label: 'Canvas', checked: canvasShown(), accel: 'CmdOrCtrl+Alt+Enter', enabled: !!S.root },
     { type: 'separator' },
     { id: 'minimap', label: 'Minimap', checked: setting('minimap') },
@@ -521,7 +550,7 @@ $('#jb-path').addEventListener('click', async e => {
   const doc = activeDoc();
   if (seg.dataset.jb === 'symbol') {
     const syms = currentSymbols(doc);
-    const id = await api.popupMenu(syms.map((s, i) => ({ id: String(i), label: `${'    '.repeat(Math.min(s.depth, 3))}${symbolTitle(s)}` })), r.left, r.bottom);
+    const id = await popupMenu(syms.map((s, i) => ({ id: String(i), label: `${'    '.repeat(Math.min(s.depth, 3))}${symbolTitle(s)}` })), r.left, r.bottom);
     if (id != null) {
       const s = syms[+id];
       editor.setPosition({ lineNumber: s.line, column: s.col });
@@ -533,7 +562,7 @@ $('#jb-path').addEventListener('click', async e => {
     const node = findNode(S.tree, dir);
     if (!node) return;
     const files = flattenFiles(node).slice(0, 80);
-    const id = await api.popupMenu(files.map((f, i) => ({ id: String(i), label: f.path.slice(dir.length + 1) })), r.left, r.bottom);
+    const id = await popupMenu(files.map((f, i) => ({ id: String(i), label: f.path.slice(dir.length + 1) })), r.left, r.bottom);
     if (id != null) openFile(files[+id].path);
   }
 });
@@ -929,7 +958,7 @@ $('#tree').addEventListener('contextmenu', async e => {
   if (row) selectRow(row);
   const type = row?.dataset.type;
   const p = row?.dataset.path || S.root;
-  const id = await api.popupMenu([
+  const id = await popupMenu([
     { id: 'open', label: 'Open', enabled: type === 'file' || type === 'assets' },
     { id: 'explorer', label: 'Show in Explorer' },
     { type: 'separator' },
@@ -1037,7 +1066,7 @@ $('#nav-filter').addEventListener('input', () => {
 });
 $('#nav-add').onclick = e => {
   const r = e.currentTarget.getBoundingClientRect();
-  api.popupMenu([{ id: 'file', label: 'New File…' }, { id: 'group', label: 'New Group' }, { type: 'separator' }, { id: 'open', label: 'Open Folder in Explorer' }], r.left, r.top - 80)
+  popupMenu([{ id: 'file', label: 'New File…' }, { id: 'group', label: 'New Group' }, { type: 'separator' }, { id: 'open', label: 'Open Folder in Explorer' }], r.left, r.top - 80)
     .then(id => { if (id === 'file') cmdNewFile(); if (id === 'group') cmdNewGroup(); if (id === 'open' && S.root) api.openPath(S.root); });
 };
 
@@ -1196,13 +1225,13 @@ function setFindMode(mode) {
 }
 $('#find-mode-op').onclick = async e => {
   const r = e.target.getBoundingClientRect();
-  const id = await api.popupMenu([{ id: 'find', label: 'Find', checked: $('#replace-wrap').hidden }, { id: 'replace', label: 'Replace', checked: !$('#replace-wrap').hidden }], r.left, r.bottom + 2);
+  const id = await popupMenu([{ id: 'find', label: 'Find', checked: $('#replace-wrap').hidden }, { id: 'replace', label: 'Replace', checked: !$('#replace-wrap').hidden }], r.left, r.bottom + 2);
   if (id) setFindMode(id);
 };
 $('#find-mode-match').onclick = async e => {
   const r = e.target.getBoundingClientRect();
   const modes = [['contains', 'Containing'], ['word', 'Matching Word'], ['regex', 'Regular Expression']];
-  const id = await api.popupMenu(modes.map(([k, l]) => ({ id: k, label: l, checked: $('#find-mode-match').textContent === l })), r.left, r.bottom + 2);
+  const id = await popupMenu(modes.map(([k, l]) => ({ id: k, label: l, checked: $('#find-mode-match').textContent === l })), r.left, r.bottom + 2);
   if (!id) return;
   $('#find-word').checked = id === 'word';
   $('#find-regex').checked = id === 'regex';
@@ -1271,13 +1300,20 @@ function renderIssues() {
     groups.get(k).push(d);
   }
   const out = [];
+  S.issueRows = [];
   for (const [file, ds] of groups) {
     const name = file === '(General)' ? S.name : basename(file);
     out.push(`<div class="group-row"><span class="badge">${file === '(General)' ? FILE_BADGES.project : fileBadge(name, 'file')}</span>${esc(name)}<span class="count">${ds.length}</span></div>`);
     for (const d of ds) {
+      const i = S.issueRows.push(d) - 1;
+      const inFile = file !== '(General)' && d.line > 0;
       const open = file !== '(General)' ? `data-open="${esc(d.file)}" data-line="${d.line}" data-col="${d.col}"` : '';
-      out.push(`<div class="item-row" ${open}><span class="sev-${d.severity}">${icon(d.severity === 'error' ? 'xmarkCircle' : 'warning')}</span>
-        <div class="txt"><div>${esc(d.message)}</div>${d.line ? `<div class="sub">Line ${d.line}</div>` : ''}</div></div>`);
+      // Fix…: does SourceKit have a fix for exactly this issue? (fixit.js)
+      const fix = inFile ? `<button class="issue-fix" data-fix="${i}" title="${esc(L('Sprawdź, czy jest automatyczna poprawka tego problemu', 'See whether this issue has an automatic fix'))}">${esc(L('Napraw…', 'Fix…'))}</button>` : '';
+      const avail = inFile && window.fixAvailabilityHtml ? window.fixAvailabilityHtml(d) : '';
+      const selected = inFile && S.issueSelected && window.issueSignature?.(d) === S.issueSelected ? ' selected' : '';
+      out.push(`<div class="item-row${selected}" ${open} data-issue="${i}"><span class="sev-${d.severity}">${icon(d.severity === 'error' ? 'xmarkCircle' : 'warning')}</span>
+        <div class="txt"><div>${esc(d.message)}</div>${d.line ? `<div class="sub">Line ${d.line}</div>` : ''}${avail}</div>${fix}</div>`);
     }
   }
   host.innerHTML = out.join('');
@@ -1308,7 +1344,7 @@ function openReport(r) {
   let doc = S.docs.get(key);
   if (!doc) {
     const model = monaco.editor.createModel(r.log.join('\n'), 'plaintext', monaco.Uri.parse(key));
-    doc = { key, kind: 'log', title: `${r.action === 'run' ? 'Run' : 'Build'} ${r.name} · ${timeLabel(r.start).replace('Today at ', '')}`, model, report: r };
+    doc = { key, kind: 'log', title: `${r.action === 'run' ? 'Run' : 'Build'} ${r.name} · ${clockLabel(r.start)}`, model, report: r };
     S.docs.set(key, doc);
     r.doc = doc;
   }
@@ -1377,7 +1413,7 @@ function setIssueDecos(doc, items) {
     const options = {
       isWholeLine: true,
       glyphMarginClassName: `xc-glyph-${info.sev}`,
-      glyphMarginHoverMessage: { value: info.hover },
+      glyphMarginHoverMessage: { value: info.hover + '\n\n*' + L('Kliknij ikonę albo komunikat, żeby sprawdzić poprawkę.', 'Click the icon or the message to look for a fix.') + '*' },
       overviewRuler: { color: info.sev === 'error' ? '#ff453a' : '#ffd60a', position: monaco.editor.OverviewRulerLane.Right },
       stickiness: monaco.editor.TrackedRangeStickiness.AlwaysGrowsWhenTypingAtEdges,
     };
@@ -1459,15 +1495,15 @@ function setStatus(kind, extra = {}) {
   const n = esc(S.name);
   switch (kind) {
     case 'none': text.innerHTML = 'WinSwift Studio'; time.textContent = ''; break;
-    case 'ready': text.innerHTML = `<b>${n}</b>: Ready`; time.textContent = '| ' + timeLabel(now); break;
-    case 'building': text.innerHTML = `Building <b>${n}</b>…`; time.textContent = ''; break;
+    case 'ready': text.innerHTML = fmtStatus('{0}: Ready', `<b>${n}</b>`); time.textContent = '| ' + timeLabel(now); break;
+    case 'building': text.innerHTML = fmtStatus('Building {0}…', `<b>${n}</b>`); time.textContent = ''; break;
     case 'succeeded': text.innerHTML = '<b>Build Succeeded</b>'; time.textContent = '| ' + timeLabel(now); break;
     case 'failed': text.innerHTML = '<b>Build Failed</b>'; time.textContent = '| ' + timeLabel(now); break;
-    case 'running': text.innerHTML = `Running <b>${n}</b> on ${esc(S.device)}`; time.textContent = ''; break;
-    case 'paused': text.innerHTML = `Running <b>${n}</b> on ${esc(S.device)}`; time.textContent = '| Paused'; break;
-    case 'finished': text.innerHTML = `Finished running <b>${n}</b> on ${esc(S.device)}`; time.textContent = ''; break;
-    case 'phase': text.innerHTML = `${esc(extra.text)}…`; time.textContent = ''; act.classList.add('busy'); break;
-    case 'stopped': text.innerHTML = `<b>${n}</b>: Stopped`; time.textContent = '| ' + timeLabel(now); break;
+    case 'running': text.innerHTML = fmtStatus('Running {0} on {1}', `<b>${n}</b>`, esc(S.device)); time.textContent = ''; break;
+    case 'paused': text.innerHTML = fmtStatus('Running {0} on {1}', `<b>${n}</b>`, esc(S.device)); time.textContent = '| Paused'; break;
+    case 'finished': text.innerHTML = fmtStatus('Finished running {0} on {1}', `<b>${n}</b>`, esc(S.device)); time.textContent = ''; break;
+    case 'phase': text.innerHTML = `${esc(tr(extra.text))}…`; time.textContent = ''; act.classList.add('busy'); break;
+    case 'stopped': text.innerHTML = fmtStatus('{0}: Stopped', `<b>${n}</b>`); time.textContent = '| ' + timeLabel(now); break;
     case 'cleaned': text.innerHTML = '<b>Clean Finished</b>'; time.textContent = '| ' + timeLabel(now); break;
     case 'notoolchain': text.innerHTML = '<b>Swift toolchain not found</b>'; time.textContent = ''; break;
   }
@@ -1518,6 +1554,50 @@ function onSimModel(model) {
 }
 api.on('sim:modelChanged', onSimModel);
 
+// ---- the build's % next to the Run button
+// SwiftPM reports its steps ([12/40]); a folder project is one swiftc call, so the % follows how long the
+// last build of this project took (the first build without history: about 8 s).
+const BP = { timer: 0, start: 0, expect: 8000, real: 0, shown: 0, firstTime: false, hideT: 0 };
+const BP_KEY = 'winswift.buildTimes';
+function bpTimes() { try { return JSON.parse(localStorage.getItem(BP_KEY)) || {}; } catch { return {}; } }
+function bpRender(pct, cls = '') {
+  const el = $('#build-pct');
+  if (!el) return;
+  BP.shown = pct;
+  el.hidden = false;
+  el.className = 'build-pct' + (cls ? ' ' + cls : '');
+  el.querySelector('.v').style.strokeDashoffset = String(50.27 * (1 - pct / 100));
+  el.querySelector('span').textContent = `${Math.floor(pct)}%`;
+  el.title = L(`Kompilacja: ${Math.floor(pct)}%`, `Building: ${Math.floor(pct)}%`);
+}
+function bpStart(root) {
+  clearInterval(BP.timer); clearTimeout(BP.hideT);
+  BP.start = Date.now(); BP.real = 0; BP.firstTime = false; BP.root = root;
+  BP.expect = bpTimes()[norm(root)] || 8000;
+  bpRender(0);
+  BP.timer = setInterval(() => {
+    // 90% at the expected time, then slower and slower: it never reaches 100% before the build ends
+    const t = (Date.now() - BP.start) / BP.expect;
+    const est = 99 * (1 - Math.exp(-2.4 * t));
+    const pct = Math.min(99, Math.max(BP.shown, BP.real ? Math.max(BP.real, Math.min(est, BP.real + 8)) : est));
+    bpRender(pct);
+  }, 150);
+}
+function bpProgress(done, total) { if (total > 0) BP.real = Math.min(99, (done / total) * 100); }
+function bpEnd(ok, ms) {
+  if (!BP.timer) return;
+  clearInterval(BP.timer); BP.timer = 0;
+  // a first build that also prepared SwiftUI or packages is not a good guess for the next one
+  if (ok && ms && BP.root && !BP.firstTime) {
+    const times = bpTimes(), k = norm(BP.root);
+    times[k] = times[k] ? Math.round(times[k] * 0.4 + ms * 0.6) : ms;
+    localStorage.setItem(BP_KEY, JSON.stringify(times));
+  }
+  if (ok) bpRender(100, 'done'); else bpRender(BP.shown, 'fail');
+  BP.hideT = setTimeout(() => { const el = $('#build-pct'); if (el) el.hidden = true; }, ok ? 1600 : 2500);
+}
+function bpCancel() { clearInterval(BP.timer); BP.timer = 0; clearTimeout(BP.hideT); const el = $('#build-pct'); if (el) el.hidden = true; }
+
 let runSequence = 0;
 async function runAction(action, extra = {}) {
   if (!S.root) { toast('Open a project first'); return; }
@@ -1536,6 +1616,7 @@ async function runAction(action, extra = {}) {
   S.building = true;
   updateRunButtons();
   setStatus('building');
+  bpStart(root);
   renderReports();
   if (action === 'run') {
     consoleClear();
@@ -1572,7 +1653,8 @@ api.on('build:event', ev => {
       S.building = false;
       updateRunButtons();
       setStatus('notoolchain');
-      showOverlay('toolchain-sheet');
+      bpCancel();
+      startSetup();
       if (r) { r.ok = false; r.log.push('error: Swift toolchain not found'); renderReports(); }
       break;
     case 'build-start':
@@ -1581,8 +1663,11 @@ api.on('build:event', ev => {
     case 'platform':
       setDestination(ev.ios, ev.device);
       break;
+    case 'progress':
+      bpProgress(ev.done, ev.total);
+      break;
     case 'phase':
-      if (ev.text) setStatus('phase', { text: ev.text });
+      if (ev.text) { BP.firstTime = true; setStatus('phase', { text: ev.text }); }
       else if (S.building) setStatus('building');
       else if (!S.running && S.root) setStatus('ready');
       break;
@@ -1600,6 +1685,7 @@ api.on('build:event', ev => {
     }
     case 'build-end':
       S.building = false;
+      bpEnd(ev.ok, ev.ms);
       if (r) { r.ok = ev.ok; r.log.push(ev.ok ? `\nBuild succeeded in ${(ev.ms / 1000).toFixed(1)} s` : '\nBuild failed'); finishBuildLog(r); }
       if (ev.ok && r && !r.preview && r.sourceRevision === S.sourceRevision) for (const doc of S.docs.values()) {
         if (doc.kind !== 'file' || isDirty(doc) || r?.versions.get(norm(doc.path)) !== doc.model.getVersionId()) continue;
@@ -1643,6 +1729,7 @@ api.on('build:event', ev => {
       updateRunButtons();
       break;
     case 'done':
+      if (S.building) bpEnd(!!ev.ok && ev.phase !== 'build', 0);
       S.building = false;
       S.running = false;
       updateRunButtons();
@@ -1665,6 +1752,7 @@ async function stopAction() {
   await api.stop();
   if (sequence !== runSequence) return;
   S.building = false; S.running = false; S.stopRequested = false;
+  bpCancel();
   $('#dbg-process').textContent = '';
   setStatus('stopped');
   updateRunButtons();
@@ -1724,6 +1812,8 @@ $('#console-in').addEventListener('keydown', async e => {
     const v = e.target.value;
     e.target.value = '';
     if (DBG.paused) { if (v.trim()) lldbEvaluate(v.trim()); return; }
+    // nothing runs: the field takes commands (console.js)
+    if (!S.running) { consoleCommand(v); return; }
     consoleWrite(v + '\n', 'c-in');
     const ok = await api.stdin(v + '\n');
     if (!ok) toast('No program is running');
@@ -1743,7 +1833,7 @@ function renderInspector() {
   if (!doc || doc.kind !== 'file') { host.innerHTML = '<div class="insp-empty">No Selection</div>'; return; }
   const name = basename(doc.path);
   const TYPES = [[/\.swift$/i, 'Swift Source'], [/\.strings$/i, 'Localizable Strings'], [/\.stringsdict$/i, 'Strings Dictionary'], [/\.xcstrings$/i, 'String Catalog'], [/\.plist$/i, 'Property List XML'], [/\.json$/i, 'JSON'], [/\.md$/i, 'Markdown Text']];
-  const type = 'Default - ' + ((TYPES.find(([re]) => re.test(name)) || [])[1] || languageFor(name));
+  const type = tr('Default - {0}').replace('{0}', (TYPES.find(([re]) => re.test(name)) || [])[1] || languageFor(name));
   const eol = doc.model.getEOL() === '\r\n' ? 'CRLF' : 'LF';
   const opts = doc.model.getOptions();
   const wrap = editor.getOption(monaco.editor.EditorOption.wordWrap) !== 'off';
@@ -1887,12 +1977,84 @@ makeSplitter($('#split-vars'), { axis: 'x', min: 10, max: 80, percentOf: () => $
 // ======================================================================== overlays
 
 function showOverlay(id) { $('#' + id).classList.add('show'); }
-function hideOverlay(id) { $('#' + id).classList.remove('show'); }
+function hideOverlay(id) {
+  $('#' + id).classList.remove('show');
+  if (id === 'fix-sheet' && typeof closeFixSheet === 'function') { closeFixSheet(); if (!overlayOpen()) editor.focus(); }
+  if (id === 'compare-sheet' && comparison) {
+    comparison.viewer.dispose();
+    comparison.original.dispose();
+    comparison.modified.dispose();
+    comparison = null;
+    if (!overlayOpen()) editor.focus();
+  }
+}
 const overlayOpen = () => $$('.overlay.show').length > 0;
 
 $$('.overlay').forEach(o => o.addEventListener('mousedown', e => {
   if (e.target === o && o.id !== 'welcome' && o.id !== 'template-sheet' && !o.classList.contains('modal')) hideOverlay(o.id);
 }));
+
+let comparison = null;
+function compareTip() {
+  const command = menuTemplate('file').find(item => item.id === 'compare-saved');
+  const shortcut = command.accel ? ' (' + accelKey(command.accel) + ')' : '';
+  return L('Sprawdź zmiany przed zapisem', 'Review your changes before saving') + ' — File → ' + command.label + shortcut;
+}
+
+function showCompareHelp() {
+  $('#compare-help-tip').textContent = compareTip();
+  $('#compare-help-detail').textContent = L(
+    'Po lewej zobaczysz plik z dysku, po prawej aktualny tekst z edytora. Previous i Next prowadzą między zmianami. Esc wraca do edycji. Porównanie zachowuje niezapisane zmiany.',
+    'The left side shows the file on disk. The right side shows your current editor text. Use Previous and Next to move between changes, then Esc to return to editing. Your edits stay unsaved.');
+  $('#compare-help-open').hidden = activeDoc()?.kind !== 'file';
+  showOverlay('compare-help');
+  $('#compare-help-close').focus();
+}
+$('#compare-help-close').onclick = () => hideOverlay('compare-help');
+$('#compare-help-open').onclick = () => {
+  hideOverlay('compare-help');
+  return compareWithSaved(activeDoc());
+};
+
+async function compareWithSaved(doc) {
+  if (doc?.kind !== 'file' || comparison || overlayOpen()) return;
+  const file = doc.path;
+  try {
+    const disk = await api.read(file);
+    if (comparison || overlayOpen() || doc.model.isDisposed() || doc.path !== file) return;
+    if (disk.binary) { toast('The saved file is binary.'); return; }
+    const lang = doc.model.getLanguageId();
+    $('#compare-title').textContent = 'Compare — ' + basename(file);
+    $('#compare-title').title = file;
+    $('#compare-status').textContent = 'Comparing…';
+    $('#compare-prev').disabled = $('#compare-next').disabled = true;
+    showOverlay('compare-sheet');
+    const viewer = monaco.editor.createDiffEditor($('#compare-editor'), {
+      readOnly: true, automaticLayout: true, renderSideBySide: true,
+      useInlineViewWhenSpaceIsLimited: false, ignoreTrimWhitespace: false,
+      renderGutterMenu: false, renderOverviewRuler: false, minimap: { enabled: false },
+      originalAriaLabel: 'Saved on disk', modifiedAriaLabel: 'Editor snapshot',
+      fontFamily: setting('codeFont') || DEFAULT_CODE_FONT, fontSize: setting('fontSize') || 13,
+    });
+    const original = monaco.editor.createModel(disk.content, lang);
+    const modified = monaco.editor.createModel(doc.model.getValue(), lang);
+    comparison = { viewer, original, modified };
+    viewer.onDidUpdateDiff(() => {
+      const count = viewer.getLineChanges()?.length || 0;
+      $('#compare-status').textContent = count ? count + (count === 1 ? ' changed block' : ' changed blocks') :
+        original.getValue(monaco.editor.EndOfLinePreference.LF) === modified.getValue(monaco.editor.EndOfLinePreference.LF) ? 'No text changes' : 'Comparison incomplete';
+      $('#compare-prev').disabled = $('#compare-next').disabled = !count;
+    });
+    viewer.setModel({ original, modified });
+    $('#compare-done').focus();
+  } catch (e) {
+    hideOverlay('compare-sheet');
+    toast('Could not compare ' + basename(file) + ': ' + e.message);
+  }
+}
+$('#compare-prev').onclick = () => comparison?.viewer.goToDiff('previous');
+$('#compare-next').onclick = () => comparison?.viewer.goToDiff('next');
+$('#compare-done').onclick = () => hideOverlay('compare-sheet');
 
 // --- welcome
 async function showWelcome() {
@@ -1922,7 +2084,7 @@ $('#recent-list').addEventListener('contextmenu', async e => {
   const row = e.target.closest('.recent-row');
   if (!row) return;
   const r = P.recent[+row.dataset.i];
-  const id = await api.popupMenu([{ id: 'open', label: 'Open' }, { id: 'explorer', label: 'Show in Explorer' }, { type: 'separator' }, { id: 'remove', label: 'Remove from Recent Projects' }], e.clientX, e.clientY);
+  const id = await popupMenu([{ id: 'open', label: 'Open' }, { id: 'explorer', label: 'Show in Explorer' }, { type: 'separator' }, { id: 'remove', label: 'Remove from Recent Projects' }], e.clientX, e.clientY);
   if (id === 'open') openProject(r.path);
   if (id === 'explorer') api.reveal(r.path);
   if (id === 'remove') removeRecent(r.path);
@@ -1944,7 +2106,7 @@ async function updateToolchainLabel(refresh) {
     $('#tb-project-sub').textContent = S.root ? `Swift ${tc.version || ''} · My PC` : 'No Project';
   } else {
     el.innerHTML = `<span class="bad">●</span> Swift toolchain not installed — <a id="tc-link">How to install</a>`;
-    $('#tc-link').onclick = () => showOverlay('toolchain-sheet');
+    $('#tc-link').onclick = () => startSetup();
     $('#tb-project-sub').textContent = S.root ? 'No Swift toolchain' : 'No Project';
   }
 }
@@ -1978,8 +2140,7 @@ $('#tc-install').onclick = async () => {
 // ======================================================================== activation (activation.js in the main process)
 
 // the activation and update screens speak Polish on a Polish Windows, English elsewhere
-const PL = /^pl\b/i.test(navigator.language || '');
-const L = (pl, en) => (PL ? pl : en);
+// PL, L() and tr(): i18n.js
 // licenses are sold in the shop; the profile there shows the license key and starts the 15-minute trial
 const SHOP = 'https://xdecode.cyberscope.pl';
 const afterLicenseQueue = [];
@@ -2169,7 +2330,7 @@ function renderUpdateBanner() {
   if (u) el.innerHTML = `${icon('sparkles')} ${esc(L(`Dostępna wersja ${u.latest}`, `WinSwift Studio ${u.latest} is available`))} — <a>${esc(L('Zaktualizuj', 'Update'))}</a>`;
   const pill = $('#tb-update');
   pill.hidden = !u;
-  if (u) { pill.lastChild.textContent = L(`Aktualizacja ${u.latest}`, `Update ${u.latest}`); pill.title = L('Pobierz i zainstaluj nową wersję', 'Download and install the new version'); }
+  if (u) { pill.lastChild.textContent = L(`Aktualizacja ${u.latest}`, `Update ${u.latest}`) + (u.channel && u.channel !== 'stable' ? ` (${u.channel.toUpperCase()})` : ''); pill.title = L('Pobierz i zainstaluj nową wersję', 'Download and install the new version'); }
 }
 $('#tb-update').append(document.createElement('span'));
 $('#tb-update').onclick = () => showUpdateSheet();
@@ -2181,6 +2342,8 @@ function showUpdateSheet() {
   const u = S.update;
   if (!u) return;
   $('#upd-title').textContent = L(`Dostępna jest wersja ${u.latest}`, `WinSwift Studio ${u.latest} is available`);
+  // a test version (update.json: "label": "unstable"): optional, and marked
+  if (u.channel && u.channel !== 'stable') $('#upd-title').insertAdjacentHTML('beforeend', ` <span class="upd-channel" data-no-i18n>${esc(u.channel.toUpperCase())}</span>`);
   $('#upd-sub').textContent = L('Pobierz pakiet .deb, a następnie zainstaluj go menedżerem pakietów Ubuntu.', 'Download the .deb and install it with the Ubuntu package manager.');
   $('#upd-notes').textContent = (PL ? u.notes : u.notesEn) || '';
   $('#upd-progress').hidden = !S.updDownloading;
@@ -2596,7 +2759,7 @@ $('#lib-list').addEventListener('contextmenu', async e => {
   const r = e.target.closest('[data-i]');
   const s = r && libItems[+r.dataset.i];
   if (!s || s.user === undefined) return;
-  const id = await api.popupMenu([{ id: 'del', label: 'Delete Snippet' }], e.clientX, e.clientY);
+  const id = await popupMenu([{ id: 'del', label: 'Delete Snippet' }], e.clientX, e.clientY);
   if (id !== 'del') return;
   P.snippets = userSnippets().filter((_, i) => i !== s.user);
   api.setState({ snippets: P.snippets });
@@ -2654,7 +2817,7 @@ $('#scheme').onclick = async e => {
   if (!S.root) return;
   const r = e.currentTarget.getBoundingClientRect();
   const tc = S.toolchain;
-  const id = await api.popupMenu([
+  const id = await popupMenu([
     { id: 'x', label: S.name, checked: true },
     { type: 'separator' },
     ...(S.ios ? [{ id: 'x-h', label: 'iOS Simulators', enabled: false }, ...SIM_DEVICES.map(d => ({ id: 'dest:' + d.name, label: `${d.name} — iOS 18.0`, checked: S.device === d.name }))]
@@ -2717,6 +2880,7 @@ function menuTemplate(name) {
       { type: 'separator' },
       { id: 'save', label: 'Save', accel: 'CmdOrCtrl+S', enabled: isFile },
       { id: 'save-all', label: 'Save All', accel: 'CmdOrCtrl+Alt+S', enabled: hasProj },
+      { id: 'compare-saved', label: 'Compare with Saved Version…', accel: 'CmdOrCtrl+Alt+D', enabled: isFile },
       { id: 'revert', label: 'Revert to Saved', enabled: isFile && isDirty(doc) },
       { type: 'separator' },
       { id: 'reveal', label: 'Show in Explorer', enabled: isFile || hasProj },
@@ -2820,7 +2984,9 @@ function menuTemplate(name) {
       { id: 'sticky', label: 'Sticky Headers', checked: setting('sticky') !== false },
       { type: 'separator' },
       { id: 'completions', label: 'Show Completions', accel: 'CmdOrCtrl+Space', passthrough: true, enabled: isFile },
+      { id: 'param-hints', label: 'Show Parameter Hints', accel: 'CmdOrCtrl+Shift+Space', passthrough: true, enabled: isFile },
       { id: 'code-actions', label: 'Show Code Actions', accel: 'CmdOrCtrl+Shift+A', enabled: isFile },
+      { id: 'fix-issue', label: L('Napraw problem w tym wierszu…', 'Fix Issue on This Line…'), enabled: isFile },
       { id: 'quick-help', label: 'Show Quick Help', accel: 'CmdOrCtrl+Shift+Alt+H', enabled: isFile },
       { type: 'separator' },
       { label: 'Refactor', enabled: isFile, submenu: [
@@ -2908,6 +3074,8 @@ function menuTemplate(name) {
       { id: 'devtools', label: 'Developer Tools', accel: 'CmdOrCtrl+Shift+Alt+I' },
     ],
     help: [
+      { id: 'help-compare', label: L('Jak porównać zmiany przed zapisem?', 'How to Compare Unsaved Changes') },
+      { id: 'help-suggest', label: L('Podpowiedzi kodu — przykład do wypróbowania', 'Code Completion — Try an Example') },
       { id: 'website', label: 'WinSwift Studio Website' },
       { type: 'separator' },
       { id: 'help-docs', label: 'Developer Documentation', accel: 'CmdOrCtrl+Shift+0' },
@@ -2922,6 +3090,7 @@ function menuTemplate(name) {
       { id: 'check-updates', label: S.update ? `Update Available: ${S.update.latest}…` : 'Check for Updates…' },
       { id: 'license', label: S.license && S.license.status === 'licensed' ? 'License…' : 'Activate WinSwift Studio…' },
       { id: 'install-swift', label: 'Install Swift Toolchain…' },
+      { id: 'doctor', label: 'Diagnose Swift Setup…' },
       { type: 'separator' },
       { id: 'sponsor', label: 'ProZlecenie.pl — fachowcy z Twojej okolicy (sponsor)' },
       { id: 'sponsor-cs', label: 'CyberScope.pl — cyberbezpieczeństwo (sponsor)' },
@@ -2954,6 +3123,7 @@ const COMMANDS = {
   'pkg-reset': () => packagesCommand('reset'),
   'save': () => saveDoc(activeDoc()),
   'save-all': saveAll,
+  'compare-saved': () => compareWithSaved(activeDoc()),
   'revert': async () => { const d = activeDoc(); if (!d) return; const r = await api.read(d.path); d.model.setValue(r.content); d.saved = d.model.getAlternativeVersionId(); onDocChanged(d); },
   'reveal': () => api.reveal(activeDoc()?.path || S.root),
   'quit': () => window.close(),
@@ -2999,7 +3169,9 @@ const COMMANDS = {
   'invisibles': () => { const v = !setting('invisibles'); setSetting('invisibles', v); editor.updateOptions({ renderWhitespace: v ? 'all' : 'none', renderControlCharacters: v }); },
   'sticky': () => { const v = setting('sticky') === false; setSetting('sticky', v); editor.updateOptions({ stickyScroll: { enabled: v } }); },
   'completions': edAction('editor.action.triggerSuggest'),
+  'param-hints': edAction('editor.action.triggerParameterHints'),
   'code-actions': edAction('editor.action.quickFix'),
+  'fix-issue': () => editor.getAction('xc.fixIssue')?.run(),
   'quick-help': () => { edAction('editor.action.showHover')(); COMMANDS['insp-help'](); },
   'rename': edAction('editor.action.rename'),
   'refactor': edAction('editor.action.refactor'),
@@ -3097,12 +3269,15 @@ const COMMANDS = {
   'help-windows': () => api.openExternal('https://www.swift.org/install/linux/'),
   'help-stdlib': () => api.openExternal('https://developer.apple.com/documentation/swift/swift-standard-library'),
   'help-keys': showShortcuts,
+  'help-compare': showCompareHelp,
+  'help-suggest': () => showSuggestHelp(),
   'sponsor': () => api.openExternal('https://prozlecenie.pl/?utm_source=winswift-studio&utm_medium=app'),
   'sponsor-cs': () => api.openExternal('https://cyberscope.pl/?utm_source=winswift-studio&utm_medium=app'),
   'website': () => api.openExternal('https://winswift.tacticalops.fun/'),
   'check-updates': () => checkForUpdates(true),
   'license': () => (S.license && ['new', 'expired', 'trial'].includes(S.license.status) ? showLicenseSheet(S.license.status) : showSettings('license')),
-  'install-swift': () => showOverlay('toolchain-sheet'),
+  'install-swift': () => startSetup(),
+  'doctor': () => showSettings('doctor'),
   'about': cmdAbout,
 };
 
@@ -3154,7 +3329,7 @@ $('#menubar').addEventListener('click', async e => {
   if (!span) return;
   const r = span.getBoundingClientRect();
   span.classList.add('open');
-  const id = await api.popupMenu(menuTemplate(span.dataset.menu), r.left, r.bottom + 2);
+  const id = await popupMenu(menuTemplate(span.dataset.menu), r.left, r.bottom + 2);
   span.classList.remove('open');
   runCommand(id);
 });
@@ -3265,7 +3440,8 @@ async function init() {
   if (!script) {
     // first run on a new PC: offer to install Swift right away; then look for a newer version (and again every few hours)
     const tc = await api.toolchain();
-    if (!tc.found) afterLicense(() => setTimeout(() => showOverlay('toolchain-sheet'), 600));
+    // a new PC: whatever building Swift needs installs by itself, with a % (setup-ui.js)
+    afterLicense(() => setTimeout(() => setupAtStartup().catch(e => console.error(e)), 600));
     setTimeout(() => checkForUpdates(false), 4000);
     setInterval(() => checkForUpdates(false), 3 * 3600 * 1000);
   }

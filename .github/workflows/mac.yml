@@ -35,8 +35,8 @@ jobs:
         run: node --test tests/xcodeproj.test.js tests/rewrite.test.js tests/issues.test.js tests/source-control.test.js
       - name: SwiftUI runtime and nine sample apps
         if: ${{ !cancelled() }}
-        run: node tests/runtime.test.js
-        env: { WINSWIFT_TEST_DIR: '${{ runner.temp }}/rt' }
+        run: node tests/runtime.test.js 2>&1 | grep -v '^\[xcode\]' | grep -E -m 120 'error|warning: unre|FAIL|PASS|ok|Runtime|Built|✓|✗|^\[build\]' ; exit ${PIPESTATUS[0]}
+        env: { WINSWIFT_TEST_DIR: '${{ runner.temp }}/rt', SWIFTCODE_DEBUG: '1' }
       - name: SourceKit-LSP
         if: ${{ !cancelled() }}
         run: node tests/sourcekit.test.js
@@ -92,6 +92,8 @@ jobs:
           ELECTRON_ENABLE_LOGGING=1 SWIFTCODE_DEBUG=1 SWIFTCODE_SHOT="$RUNNER_TEMP/packaged-app.png" SWIFTCODE_SHOT_QUIT=1 SWIFTCODE_SHOT_DELAY=9000 \
             perl -e 'alarm shift; exec @ARGV' 120 "$app/Contents/MacOS/WinSwift Studio" 2>&1 | tail -40
           echo "exit=${PIPESTATUS[0]}"
+          "$app/Contents/MacOS/WinSwift Studio" --enable-logging=stderr --v=0 2>&1 | head -60 &
+          sleep 20; ps aux | grep -i 'WinSwift' | grep -v grep | head; ls -la ~/Library/Logs/DiagnosticReports 2>/dev/null | tail -5
           set -e
           ls -la "$RUNNER_TEMP"/packaged-app.png
       - uses: actions/upload-artifact@v4

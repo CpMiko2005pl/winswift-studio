@@ -25,7 +25,8 @@ function suggestStatus(doc = activeDoc()) {
       reason: L('SourceKit zna typy, metody i parametry całego projektu.', 'SourceKit knows the types, methods and parameters of the whole project.') };
   }
   const limited = (reason, fixLabel, fix) => ({ level: 'limited', auto, title: L('Ograniczone podpowiedzi: tylko lokalne snippety', 'Limited completions: local snippets only'), reason, fixLabel, fix });
-  if (!S.root || !norm(doc.path).startsWith(norm(S.root).replace(/\\$/, '') + '\\')) {
+  const rootDir = S.root ? norm(S.root).replace(/[\\/]+$/, '') : null, docPath = norm(doc.path);
+  if (!rootDir || !(docPath.startsWith(rootDir + '\\') || docPath.startsWith(rootDir + '/'))) {
     return limited(L('Plik jest otwarty bez swojego projektu, a SourceKit pracuje tylko w folderze projektu.', 'The file is open without its project, and SourceKit only works inside a project folder.'),
       L('Otwórz folder projektu…', 'Open the Project Folder…'), () => runCommand('open'));
   }

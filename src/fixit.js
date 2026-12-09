@@ -114,7 +114,8 @@ function previewPhrase(c) {
 
 // ------------------------------------------------------------------ plan → apply (the only path that changes text)
 
-const insideProject = file => !!S.root && norm(file).startsWith(norm(S.root).replace(/\\$/, '') + '\\');
+// inside the open project folder (Windows paths use \, Linux and macOS /)
+const insideProject = file => { if (!S.root) return false; const r = norm(S.root).replace(/[\\/]+$/, ''), f = norm(file); return f.startsWith(r + '\\') || f.startsWith(r + '/'); };
 
 /** Checks a WorkspaceEdit against the editor's buffers and changes nothing.
  *  → { ok: true, files: [{ doc, name, versionId, edits: [{ start, end, oldText, text, line }] }] } or { ok: false, reason } */

@@ -13,6 +13,9 @@
 import Glibc
 #elseif canImport(Darwin)
 import Darwin
+// macOS: CGPoint/CGSize/CGRect are C structs; .zero, width, minX, contains(_:), Equatable… come from the
+// CoreGraphics Swift overlay (on Linux they are Swift structs in Foundation)
+@_exported import CoreGraphics
 #endif
 
 // MARK: - JSON

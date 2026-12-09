@@ -232,6 +232,33 @@ public final class CurrentValueSubject<Output, Failure: Error>: Subject {
 
 // MARK: - Foundation publishers
 
+#if canImport(Darwin)
+// Apple's Foundation already has NotificationCenter.Publisher, publisher(for:), Timer.publish and Timer.TimerPublisher
+// (they are Combine publishers there). Declaring them again would make every use ambiguous, so on macOS the
+// runtime makes Foundation's own types SwiftUI publishers instead (no Combine import: the stub Combine module
+// in the runtime folder would shadow Apple's).
+extension NotificationCenter.Publisher: SwiftUI.Publisher {
+    public func _subscribe(_ value: @escaping (Notification) -> Void, _ completion: @escaping (Subscribers.Completion<Never>) -> Void) -> AnyCancellable {
+        let c = center
+        let token = c.addObserver(forName: name, object: object, queue: nil) { n in value(n) }
+        return AnyCancellable { c.removeObserver(token) }
+    }
+}
+
+extension Timer.TimerPublisher: SwiftUI.Publisher {
+    /// `Timer.publish(every: 1, on: .main, in: .common).autoconnect()`: every subscriber gets its own timer
+    public func autoconnect() -> Timer.TimerPublisher { self }
+    public func _subscribe(_ value: @escaping (Date) -> Void, _ completion: @escaping (Subscribers.Completion<Never>) -> Void) -> AnyCancellable {
+        let t = DispatchSource.makeTimerSource(queue: .main)
+        t.schedule(deadline: .now() + interval, repeating: interval)
+        t.setEventHandler { value(Date()) }
+        t.resume()
+        return AnyCancellable { t.cancel() }
+    }
+}
+#else
+
+
 extension NotificationCenter {
     /// `NotificationCenter.default.publisher(for: .deviceDidShakeNotification)`
     public struct Publisher: SwiftUI.Publisher {
@@ -281,6 +308,7 @@ extension Timer {
         }
     }
 }
+#endif
 
 // MARK: - ObservableObject.objectWillChange
 

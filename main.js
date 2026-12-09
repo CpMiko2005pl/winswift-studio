@@ -727,16 +727,23 @@ function quietTool(cmd, args, cwd, onSpawn) {
   });
 }
 
-async function ensureStubModules(dir) {
+// Returns the folder SourceKit gets as an extra -I. On macOS the stubs live apart from the runtime (the build
+// never sees them) and there is no Combine stub: Apple's Foundation imports the real Combine, and a module of that
+// name next to SwiftUI.swiftmodule would replace it.
+async function ensureStubModules(rt) {
+  const dir = IS_MAC ? path.join(rt, 'stubs') : rt;
+  await fsp.mkdir(dir, { recursive: true });
   const swiftc = findOnPath('swiftc');
   const stub = path.join(dir, 'stub.swift');
   if (!fs.existsSync(stub)) await fsp.writeFile(stub, '@_exported import SwiftUI\n');
   for (const m of APPLE_STUB_MODULES) {
+    if (IS_MAC && m === 'Combine') continue;
     if (fs.existsSync(path.join(dir, `${m}.swiftmodule`))) continue;
-    const result = await quietTool(swiftc, [...macTarget(), '-parse-as-library', '-module-name', m, '-swift-version', '5', '-I', dir,
+    const result = await quietTool(swiftc, [...macTarget(), '-parse-as-library', '-module-name', m, '-swift-version', '5', '-I', rt,
       '-emit-module', '-emit-module-path', path.join(dir, `${m}.swiftmodule`), stub], dir);
     if (result.code !== 0) throw Error(result.output || 'Could not prepare module ' + m);
   }
+  return dir;
 }
 
 async function ensureSwiftUIRuntime(swiftVersion, { silent = false } = {}) {
@@ -1964,8 +1971,8 @@ async function writeCompileDatabase(root, inputs) {
     const tc = await toolchainInfo();
     const rt = await ensureSwiftUIRuntime(tc.version, { silent: true });
     if (!rt) throw Error('SwiftUI module is unavailable');
-    await ensureStubModules(rt);
-    args.push('-swift-version', '5', '-enable-bare-slash-regex', '-I', rt, '-Xfrontend', '-import-module', '-Xfrontend', 'SwiftUI');
+    const stubs = await ensureStubModules(rt);
+    args.push('-swift-version', '5', '-enable-bare-slash-regex', '-I', rt, ...(stubs !== rt ? ['-I', stubs] : []), '-Xfrontend', '-import-module', '-Xfrontend', 'SwiftUI');
     if (packages && packages.importPath) args.push('-I', packages.importPath, ...(packages.xcc || []));
   }
   if (library) args.push('-parse-as-library');

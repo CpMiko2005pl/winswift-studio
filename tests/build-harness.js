@@ -16,7 +16,7 @@ const app = { setName() {}, setPath() {}, getPath: () => base, requestSingleInst
   on() {}, setAppUserModelId() {}, commandLine: { appendSwitch() {} }, whenReady: () => ({ then() {} }) };
 const context = vm.createContext({ process, console, Buffer, setTimeout, clearTimeout, setInterval, clearInterval,
   __dirname: path.dirname(main), require: name => {
-    if (name === 'electron') return { app, Menu: { setApplicationMenu() {} } };
+    if (name === 'electron') return { app, Menu: { setApplicationMenu() {}, buildFromTemplate: t => t } };
     if (name === './activation.js' || name === './updater') return {};
     return fromMain(name);
   } });

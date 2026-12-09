@@ -87,7 +87,9 @@ jobs:
           app="dist-mac/mac-arm64/WinSwift Studio.app"
           codesign --verify --deep --strict --verbose=2 "$app"
           set +e
-          ELECTRON_ENABLE_LOGGING=1 SWIFTCODE_SHOT="$RUNNER_TEMP/packaged-app.png" SWIFTCODE_SHOT_QUIT=1 SWIFTCODE_SHOT_DELAY=9000 \
+          ls "$app/Contents/Resources/app" | head -30
+          plutil -p "$app/Contents/Info.plist" | grep -E 'CFBundleExecutable|LSMinimumSystemVersion|ElectronAsar' || true
+          ELECTRON_ENABLE_LOGGING=1 SWIFTCODE_DEBUG=1 SWIFTCODE_SHOT="$RUNNER_TEMP/packaged-app.png" SWIFTCODE_SHOT_QUIT=1 SWIFTCODE_SHOT_DELAY=9000 \
             perl -e 'alarm shift; exec @ARGV' 120 "$app/Contents/MacOS/WinSwift Studio" 2>&1 | tail -40
           echo "exit=${PIPESTATUS[0]}"
           set -e

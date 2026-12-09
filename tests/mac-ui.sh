@@ -8,7 +8,7 @@ project=$(mktemp -d)
 scratch=$(mktemp -d)
 export WINSWIFT_TEST_DIR="${WINSWIFT_TEST_DIR:-$scratch}"
 export SHOTS="${SHOTS:-$WINSWIFT_TEST_DIR/shots}"
-mkdir -p "$SHOTS"
+mkdir -p "$SHOTS" "$WINSWIFT_TEST_DIR"
 export SWIFTCODE_DEBUG=1 SWIFTCODE_NO_EXTERNAL=1 SWIFTCODE_SHOTDIR="$SHOTS"
 mkdir "$project/Demo"
 cat > "$project/Demo/Licznik.swift" <<'SWIFT'
@@ -29,10 +29,10 @@ SWIFT
 node -e "require('./xcodeproj').createProject(process.argv[1], 'Demo', {})" "$project"
 export SWIFTCODE_SCRIPT="$(cat <<'JS'
 (async () => {
-  const wait = async (label, condition) => {
+  const wait = async (label, condition, limit = 600000) => {
     const start = Date.now();
     while (!condition()) {
-      if (Date.now() - start > 600000) throw Error(label);
+      if (Date.now() - start > limit) throw Error(label);
       await new Promise(resolve => setTimeout(resolve, 150));
     }
   };
@@ -45,7 +45,8 @@ export SWIFTCODE_SCRIPT="$(cat <<'JS'
     await api.testShot(dir + '/1-ide.png');
     const model = doc.model;
     const valid = model.getValue(), errors = () => LSP.diags.get(norm(doc.path)) || [];
-    await wait('SourceKit startup', () => LSP.active);
+    try { await wait('SourceKit startup', () => LSP.active, 240000); }
+    catch (e) { console.log('LSP retry ' + JSON.stringify(await api.lspStart(S.root))); throw e; }
     model.setValue(valid + '\nlet broken: Int = "bad"\n');
     await wait('SourceKit diagnostic in Monaco', () => errors().some(d => /convert|cannot assign/i.test(d.message)) && monaco.editor.getModelMarkers({resource:model.uri}).length);
     await new Promise(r => setTimeout(r, 800));

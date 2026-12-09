@@ -4,7 +4,8 @@
 # Run from a source checkout after `npm ci` and building build/debug-launch.
 set -euo pipefail
 cd "$(dirname "$0")/.."
-project=$(mktemp -d)
+# real path: /var/folders is a symlink to /private/var/folders and SourceKit reports real paths
+project=$(cd "$(mktemp -d)" && pwd -P)
 scratch=$(mktemp -d)
 export WINSWIFT_TEST_DIR="${WINSWIFT_TEST_DIR:-$scratch}"
 export SHOTS="${SHOTS:-$WINSWIFT_TEST_DIR/shots}"
@@ -68,7 +69,15 @@ export SWIFTCODE_SCRIPT="$(cat <<'JS'
     await wait('Stop', () => !S.running && !S.building);
     if (!pid) throw Error('Missing preview PID');
     console.log('PASS IDE-STOP pid=' + pid);
-  } catch (e) { console.error('FAIL UI ' + e.stack); }
+  } catch (e) {
+    console.error('FAIL UI ' + e.stack);
+    try {
+      const d = activeDoc();
+      console.log('DIAG doc=' + d?.path + ' norm=' + norm(d?.path || '') + ' lsp=' + LSP.active + ' pull=' + LSP.pullDiagnostics);
+      console.log('DIAG keys=' + JSON.stringify([...LSP.diags.keys()]) + ' diags=' + JSON.stringify([...LSP.diags.values()].flat().map(x => x.message)).slice(0, 800));
+      console.log('DIAG markers=' + monaco.editor.getModelMarkers({}).length);
+    } catch (e2) { console.log('DIAG failed ' + e2); }
+  }
   finally { await api.testQuit(); }
 })()
 JS

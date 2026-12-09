@@ -12,6 +12,7 @@ const buildContext = new AsyncLocalStorage();
 const { rewriteForWindows, rewriteModels, parseStrings, codeMask, stripPreviews } = require('./buildtools');
 const license = require('./activation.js');   // not './license' — on Windows that finds the LICENSE file
 const updater = require('./updater');
+const { runSetup, cancelSetup, setupState } = require('./setup');
 const xcode = require('./xcodeproj');
 const pkgs = require('./packages');
 
@@ -34,6 +35,8 @@ const macDir = kind => path.join(os.homedir(), 'Library', kind, 'WinSwift Studio
 const testDir = !app.isPackaged && process.env.SWIFTCODE_DEBUG && process.env.WINSWIFT_TEST_DIR;
 const cacheDir = testDir || (IS_MAC ? macDir('Caches') : xdgDir('XDG_CACHE_HOME', '.cache'));
 const dataDir = testDir || (IS_MAC ? path.join(macDir('Application Support'), 'Data') : xdgDir('XDG_DATA_HOME', '.local/share'));
+// the Swift toolchain the first-run setup installs on Linux (no root needed): ~/.local/share/winswift-studio-linux/swift
+const SWIFT_HOME = path.join(dataDir, 'swift');
 app.setPath('userData', testDir || (IS_MAC ? macDir('Application Support') : xdgDir('XDG_CONFIG_HOME', '.config')));
 app.setPath('sessionData', cacheDir);
 
@@ -41,6 +44,7 @@ let win = null;
 let pendingOpen = null;      // macOS: a file opened from Finder before the window was ready
 let toolEnv = null;         // process env refreshed from the registry (new installs show up without a reboot)
 let job = null;              // { proc, kind: 'build' | 'run' }
+let consoleProc = null;      // a swift/swiftc command typed in the console
 let watcher = null;
 
 // ---------------------------------------------------------------- state
@@ -97,7 +101,7 @@ function refreshEnv() {
   } else {
     dirs = [...(process.env.PATH || '').split(path.delimiter),
       path.join(process.env.SWIFTLY_HOME_DIR || path.join(os.homedir(), '.local/share/swiftly'), 'bin'),
-      '/opt/swift/usr/bin', '/usr/local/swift/usr/bin', '/usr/bin'];
+      '/opt/swift/usr/bin', '/usr/local/swift/usr/bin', path.join(SWIFT_HOME, 'usr', 'bin'), '/usr/bin'];
   }
   toolEnv = { ...process.env, PATH: [...new Set(dirs.filter(p => path.isAbsolute(p)))].join(path.delimiter) };
   if (IS_MAC && macDev && macDev.sdk && !toolEnv.SDKROOT) toolEnv.SDKROOT = macDev.sdk;
@@ -130,6 +134,206 @@ async function toolchainInfo() {
       resolve({ found: true, path: swiftc, version: m ? m[1] : null, raw: text.trim(), sdk: toolEnv.SDKROOT || null });
     });
   });
+}
+
+// ---------------------------------------------------------------- diagnostics (Settings ▸ Diagnostics)
+// Each check answers { status: 'ok' | 'warn' | 'error' | 'info' | 'skip', data } — the page words it in the UI language.
+// data.fix names what doctorFix (or the setup sheet) can do about it.
+
+// the checks this platform has, in the order the page shows them
+const DOCTOR_IDS = IS_MAC ? ['swift', 'clt', 'stdlib', 'compile', 'sourcekit', 'lldb', 'format', 'git', 'project']
+  : ['swift', 'stdlib', 'syslibs', 'compile', 'sourcekit', 'lldb', 'format', 'git', 'project'];
+// what repairs the compiler and git: Apple's Command Line Tools on a Mac; on Ubuntu the toolchain from swift.org and apt packages
+const TOOLCHAIN_FIX = IS_MAC ? 'clt' : 'toolchain';
+const GIT_FIX = IS_MAC ? 'clt' : 'syslibs';
+
+// what the official Swift toolchain needs on Ubuntu 24.04 (swift.org ▸ Install ▸ Linux), plus git for packages
+const SWIFT_APT_PACKAGES = ['binutils', 'git', 'gnupg2', 'libc6-dev', 'libcurl4-openssl-dev', 'libedit2', 'libgcc-13-dev',
+  'libncurses-dev', 'libpython3-dev', 'libsqlite3-0', 'libstdc++-13-dev', 'libxml2-dev', 'libz3-dev', 'pkg-config',
+  'tzdata', 'unzip', 'zlib1g-dev'];
+
+/** Runs a tool and collects its output; never throws. */
+function probeTool(file, args, { cwd, timeout = 60000, env = toolEnv } = {}) {
+  return new Promise(resolve => {
+    execFile(file, args, { cwd, env, timeout, maxBuffer: 16 * 1024 * 1024 }, (err, stdout, stderr) => {
+      resolve({ code: err ? (typeof err.code === 'number' ? err.code : -1) : 0, timedOut: !!err?.killed, out: String(stdout || ''), err: String(stderr || '') });
+    });
+  });
+}
+
+/** The interesting lines of a failed tool run (errors first), for the page. */
+function shortLog(text, max = 12) {
+  const lines = text.split(/\r?\n/).map(l => l.trimEnd()).filter(Boolean);
+  const errors = lines.filter(l => /error|fatal|cannot|could not|unable|not found|undefined reference/i.test(l));
+  return (errors.length ? errors : lines).slice(0, max).join('\n');
+}
+
+/** Why a compile or run failed: the part of the setup to repair. */
+function compileCause(text) {
+  if (IS_MAC && /linker command failed|ld: library not found|ld: framework not found|unable to find sdk|no such sdk|xcrun: error|invalid active developer path/i.test(text)) return 'clt';
+  if (/cannot find -l|cannot find crt|crt1\.o|unable to find library|linker command failed|'stdlib\.h' file not found|ld: cannot find|cannot open output file/i.test(text)) return 'syslibs';
+  if (/no such module 'Foundation'|unable to load standard library|could not find module 'Swift'|missing required module/i.test(text)) return 'stdlib';
+  if (/error while loading shared libraries/i.test(text)) return 'runtime';
+  return 'other';
+}
+
+const FIX_FOR_CAUSE = IS_MAC ? { clt: 'clt', syslibs: 'clt', stdlib: 'clt', runtime: 'clt' } : { syslibs: 'syslibs', stdlib: 'toolchain', runtime: 'toolchain' };
+
+/** Ubuntu packages from SWIFT_APT_PACKAGES that are not installed (null: no dpkg — not Debian/Ubuntu). */
+async function missingAptPackages() {
+  const dpkg = findOnPath('dpkg-query');
+  if (!dpkg) return null;
+  const r = await probeTool(dpkg, ['-W', '-f=${Package} ${db:Status-Abbrev}\\n', ...SWIFT_APT_PACKAGES], { timeout: 20000 });
+  const installed = new Set(r.out.split('\n').filter(l => /\sii\s*$/.test(l)).map(l => l.split(/\s/)[0].replace(/:.*$/, '')));
+  return SWIFT_APT_PACKAGES.filter(p => !installed.has(p));
+}
+
+/** The toolchain's own paths, from the compiler (works through swiftly's proxies too). */
+async function swiftTargetInfo(swiftc) {
+  const r = await probeTool(swiftc, ['-print-target-info'], { timeout: 30000 });
+  try { return JSON.parse(r.out); } catch { return null; }
+}
+
+async function doctorCheck(id, root) {
+  if (!toolEnv) await refreshEnv();
+  const swiftc = findOnPath('swiftc');
+  switch (id) {
+    case 'swift': {
+      if (!swiftc) return { status: 'error', data: { fix: TOOLCHAIN_FIX } };
+      const r = await probeTool(swiftc, ['--version'], { timeout: 30000 });
+      const m = (r.out + r.err).match(/Swift version ([^\s]+)/);
+      if (r.code !== 0 || !m) return { status: 'error', data: { path: swiftc, log: shortLog(r.out + r.err), fix: TOOLCHAIN_FIX } };
+      return { status: 'ok', data: { path: swiftc, version: m[1] } };
+    }
+    case 'clt': {
+      // xcode-select -p: the Command Line Tools or Xcode (macDeveloperDir reads it in refreshEnv)
+      if (!IS_MAC) return { status: 'skip', data: {} };
+      if (macDev?.dir && fs.existsSync(macDev.dir)) return { status: 'ok', data: { path: macDev.dir } };
+      return { status: 'error', data: { fix: 'clt' } };
+    }
+    case 'stdlib': {
+      if (!swiftc) return { status: 'skip', data: {} };
+      if (IS_MAC) {
+        // Foundation comes with the macOS SDK, not with the toolchain
+        const fw = macDev?.sdk && path.join(macDev.sdk, 'System', 'Library', 'Frameworks', 'Foundation.framework');
+        if (!fw || !fs.existsSync(fw)) return { status: 'error', data: { path: macDev?.sdk || null, fix: 'clt' } };
+        return { status: 'ok', data: { path: macDev.sdk, count: safeReaddir(path.dirname(fw)).filter(n => n.endsWith('.framework')).length } };
+      }
+      const info = await swiftTargetInfo(swiftc);
+      const lib = info?.paths?.runtimeResourcePath && path.join(info.paths.runtimeResourcePath, 'linux');
+      if (!lib || !fs.existsSync(lib)) return { status: 'error', data: { path: lib || null, fix: TOOLCHAIN_FIX } };
+      // Swift and Dispatch sit in the architecture's folder (linux/x86_64), Foundation one level up
+      const arch = (info.target?.triple || '').split('-')[0] || (process.arch === 'arm64' ? 'aarch64' : 'x86_64');
+      const modules = [...safeReaddir(lib), ...safeReaddir(path.join(lib, arch))].filter(n => /\.swiftmodule$/i.test(n)).map(n => n.replace(/\.swiftmodule$/i, ''));
+      const missing = ['Swift', 'Foundation', 'Dispatch'].filter(n => !modules.includes(n));
+      if (missing.length) return { status: 'error', data: { path: lib, missing, fix: TOOLCHAIN_FIX } };
+      return { status: 'ok', data: { path: lib, count: modules.length } };
+    }
+    case 'syslibs': {
+      if (IS_MAC) return { status: 'skip', data: {} };
+      const missing = await missingAptPackages();
+      if (missing === null) return { status: 'skip', data: { noapt: true } };
+      if (missing.length) return { status: 'error', data: { missing, fix: 'syslibs' } };
+      return { status: 'ok', data: { count: SWIFT_APT_PACKAGES.length } };
+    }
+    case 'compile': {
+      if (!swiftc) return { status: 'skip', data: {} };
+      const dir = path.join(os.tmpdir(), 'winswift-doctor-' + process.getuid());
+      await fsp.rm(dir, { recursive: true, force: true }).catch(() => {});
+      await fsp.mkdir(dir, { recursive: true });
+      await fsp.writeFile(path.join(dir, 'main.swift'),
+        'import Foundation\nlet sorted = [3, 1, 2].sorted()\nprint("WINSWIFT-OK \\(sorted.count) \\(String(format: "%.1f", 1.5)) \\(URL(fileURLWithPath: "a.txt").pathExtension)")\n');
+      const t0 = Date.now();
+      const c = await probeTool(swiftc, ['main.swift', '-o', 'doctor'], { cwd: dir, timeout: 240000 });
+      if (c.timedOut) return { status: 'error', data: { cause: 'timeout' } };
+      if (c.code !== 0 || !fs.existsSync(path.join(dir, 'doctor'))) {
+        const text = c.out + c.err;
+        const cause = compileCause(text);
+        return { status: 'error', data: { cause, log: shortLog(text), fix: FIX_FOR_CAUSE[cause] || null } };
+      }
+      const r = await probeTool(path.join(dir, 'doctor'), [], { cwd: dir, timeout: 30000 });
+      if (!/WINSWIFT-OK 3 1\.5 txt/.test(r.out)) {
+        const text = r.out + r.err + (r.code ? `\nexit code ${r.code}` : '');
+        const cause = compileCause(text);
+        return { status: 'error', data: { cause: cause === 'other' ? 'run' : cause, log: shortLog(text), fix: FIX_FOR_CAUSE[cause] || 'toolchain' } };
+      }
+      return { status: 'ok', data: { ms: Date.now() - t0 } };
+    }
+    case 'sourcekit': {
+      const p = findOnPath('sourcekit-lsp');
+      return p ? { status: 'ok', data: { path: p } } : { status: swiftc ? 'error' : 'skip', data: { fix: TOOLCHAIN_FIX } };
+    }
+    case 'lldb': {
+      // the debugger runs through lldb-dap; lldb itself tells the version
+      const dap = findOnPath('lldb-dap');
+      const p = findOnPath('lldb') || dap;
+      if (!p || !dap) return { status: swiftc ? 'warn' : 'skip', data: { fix: TOOLCHAIN_FIX } };
+      const r = await probeTool(p, ['--version'], { timeout: 20000 });
+      if (r.code !== 0) return { status: 'warn', data: { path: p, log: shortLog(r.out + r.err), fix: TOOLCHAIN_FIX } };
+      return { status: 'ok', data: { path: dap, version: (r.out.match(/lldb version ([^\s]+)/) || [])[1] || null } };
+    }
+    case 'format': {
+      const p = findOnPath('swift-format');
+      return p ? { status: 'ok', data: { path: p } } : { status: swiftc ? 'warn' : 'skip', data: { fix: TOOLCHAIN_FIX } };
+    }
+    case 'git': {
+      const p = gitExe();
+      return p ? { status: 'ok', data: { path: p } } : { status: 'warn', data: { fix: GIT_FIX } };
+    }
+    case 'project': {
+      if (!root) return { status: 'skip', data: {} };
+      if (fs.existsSync(path.join(root, 'Package.swift'))) {
+        if (!swiftc) return { status: 'skip', data: {} };
+        const swift = findOnPath('swift');
+        const r = await probeTool(swift || swiftc, ['package', 'dump-package'], { cwd: root, timeout: 120000 });
+        let manifest = null;
+        try { manifest = JSON.parse(r.out); } catch {}
+        if (!manifest) return { status: 'error', data: { kind: 'package', log: shortLog(r.out + r.err), fix: 'open-manifest' } };
+        const deps = (manifest.dependencies || []).map(d => {
+          const sc = d.sourceControl?.[0], fsd = d.fileSystem?.[0];
+          const url = sc?.location?.remote?.[0]?.urlString || sc?.location?.remote?.[0] || '';
+          return { name: sc?.identity || fsd?.identity || '', local: !!fsd, folder: String(url).split('/').pop().replace(/\.git$/i, '') };
+        });
+        // fetched = recorded in SwiftPM's workspace state (a failed checkout leaves a folder behind, but no record)
+        let fetched = [];
+        try { fetched = (JSON.parse(fs.readFileSync(path.join(root, '.build', 'workspace-state.json'), 'utf8')).object?.dependencies || []).map(x => String(x.packageRef?.identity || '').toLowerCase()); } catch {}
+        const missing = deps.filter(d => !d.local && !fetched.includes(d.name.toLowerCase()) && !fetched.includes(d.folder.toLowerCase())).map(d => d.name || d.folder);
+        if (missing.length) return { status: 'warn', data: { kind: 'package', deps: deps.length, missing, fix: gitExe() ? 'resolve' : GIT_FIX } };
+        return { status: 'ok', data: { kind: 'package', deps: deps.length } };
+      }
+      let list = [];
+      try { list = (xcode.packages(root) || []).filter(pk => pk.products.length); } catch {}
+      if (!list.length) return { status: 'ok', data: { kind: 'app', deps: 0 } };
+      const names = list.map(pk => (pk.kind === 'remote' ? pkgs.repoName(pk.url) : path.basename(pk.path)));
+      if (!builtPackages(root)) return { status: 'warn', data: { kind: 'app', deps: list.length, missing: names, fix: 'build' } };
+      return { status: 'ok', data: { kind: 'app', deps: list.length } };
+    }
+  }
+  return { status: 'skip', data: {} };
+}
+
+/** The parts of the setup that are missing: on Ubuntu its packages (with git) and the Swift toolchain, on a Mac the Command Line Tools. */
+async function setupNeeded() {
+  refreshEnv();
+  if (IS_MAC) {
+    // everything comes with Apple's Command Line Tools
+    const [clt, swift] = await Promise.all(['clt', 'swift'].map(id => doctorCheck(id).catch(() => ({ status: 'error', data: {} }))));
+    return clt.status === 'ok' && swift.status === 'ok' ? [] : ['clt'];
+  }
+  const [swift, stdlib, syslibs] = await Promise.all(['swift', 'stdlib', 'syslibs'].map(id => doctorCheck(id).catch(() => ({ status: 'error', data: {} }))));
+  const need = [];
+  if (syslibs.status === 'error') need.push('syslibs');
+  if (swift.status !== 'ok' || stdlib.status === 'error') need.push('toolchain');
+  return need;
+}
+
+async function doctorFix(action, root) {
+  if (!toolEnv) refreshEnv();
+  if (action === 'resolve' && root) {
+    const r = await probeTool(findOnPath('swift') || 'swift', ['package', 'resolve'], { cwd: root, timeout: 15 * 60000 });
+    return { ok: r.code === 0, log: shortLog(r.out + r.err) };
+  }
+  return { ok: false };
 }
 
 // ---------------------------------------------------------------- filesystem
@@ -646,6 +850,9 @@ function runTool(cmd, args, cwd, { hideWarningsFrom } = {}) {
       if (/^\s*(Trwa tworzenie biblioteki|Creating library) .*\.(lib|exp)/i.test(line)) return;
       if (/unable to create symbolic link at .*\.build|'--build-system native' has been deprecated/.test(line)) return;
       if (process.env.SWIFTCODE_DEBUG) console.log('[build]', line);
+      // SwiftPM counts its steps: "[12/40] Compiling …" — the % next to the Run button
+      const step = /^\[(\d+)\/(\d+)\]/.exec(line);
+      if (step) ev('progress', { done: +step[1], total: +step[2] });
       ev('log', { text: line });
       // paths that came through #sourceLocation are printed with escaped backslashes
       if (m) ev('diag', { file: m[1].replace(/\\\\/g, '\\'), line: +m[2], col: +m[3], severity: m[4], message: m[5] });
@@ -1990,6 +2197,20 @@ async function writeCompileDatabase(root, inputs) {
   return { db, key };
 }
 
+// workspace/applyEdit from SourceKit: the renderer owns the buffers, so it validates and applies the edit and reports back
+let applyEditSeq = 0;
+const applyEditWaiters = new Map();   // request id -> settle(result)
+function askEditorToApply(params, timeout = 30000) {
+  return new Promise(resolve => {
+    if (!win || win.isDestroyed()) return resolve({ applied: false, failureReason: 'The editor window is closed' });
+    const id = ++applyEditSeq;
+    const settle = r => { clearTimeout(timer); applyEditWaiters.delete(id); resolve(r); };
+    const timer = setTimeout(() => settle({ applied: false, failureReason: 'The editor did not confirm the edit in time' }), timeout);
+    applyEditWaiters.set(id, settle);
+    send('lsp:notification', { method: 'swiftcode/applyEdit', params, requestId: id });
+  });
+}
+
 function lspWrite(state, msg) {
   if (!state || state.proc.exitCode !== null) return;
   const s = JSON.stringify(msg);
@@ -2001,7 +2222,7 @@ function lspRequest(state, method, params, timeout = 60000) {
     if (!state) return resolve(null);
     const id = state.nextId++;
     const timer = setTimeout(() => { state.pending.delete(id); resolve(null); }, timeout);
-    state.pending.set(id, { resolve: r => { clearTimeout(timer); resolve(r); } });
+    state.pending.set(id, { method, resolve: r => { clearTimeout(timer); resolve(r); } });
     lspWrite(state, { jsonrpc: '2.0', id, method, params });
   });
 }
@@ -2034,7 +2255,13 @@ function onLspData(state, chunk) {
       }
       if (state === lsp && msg.method === 'workspace/diagnostic/refresh') send('lsp:notification', { method: 'swiftcode/refreshDiagnostics' });
       if (msg.method === 'workspace/configuration') result = (msg.params?.items || []).map(() => null);
-      if (state === lsp && msg.method === 'workspace/applyEdit') { send('lsp:notification', { method: 'swiftcode/applyEdit', params: msg.params }); result = { applied: true }; }
+      if (msg.method === 'workspace/applyEdit') {
+        // answer only once the editor has applied (or refused) the edit: `applied: true` must mean the text really changed
+        const reply = state === lsp ? askEditorToApply(msg.params) : Promise.resolve({ applied: false, failureReason: 'SourceKit was restarted' });
+        const id = msg.id;
+        reply.then(r => lspWrite(state, { jsonrpc: '2.0', id, result: r?.applied ? { applied: true } : { applied: false, failureReason: String(r?.failureReason || 'The editor refused the edit') } }));
+        continue;
+      }
       lspWrite(state, { jsonrpc: '2.0', id: msg.id, result });
     } else if (msg.method === 'textDocument/publishDiagnostics' || msg.method === '$/progress' || msg.method === 'window/showMessage') {
       if (state === lsp) send('lsp:notification', { method: msg.method, params: msg.params });
@@ -2161,13 +2388,47 @@ function registerIpc() {
     if (!lucideNames) lucideNames = safeReaddir(dir).filter(f => f.endsWith('.svg')).map(f => f.slice(0, -4));
     return { icons: lucideNames, iconBase: pathToFileURL(dir).href };
   });
+  // Debug area ▸ console: `swift …` / `swiftc …` typed by the user. Only these two tools, no shell, in the project folder.
+  ipcMain.handle('console:exec', async (_e, { root, tool, args }) => {
+    if (!['swift', 'swiftc'].includes(tool) || !Array.isArray(args) || args.some(a => typeof a !== 'string')) return { ok: false, error: 'unsupported' };
+    if (consoleProc) return { ok: false, error: 'busy' };
+    await refreshEnv();
+    const exe = findOnPath(tool);
+    if (!exe) return { ok: false, error: 'notfound' };
+    const cwd = root && fs.existsSync(root) ? root : os.homedir();
+    let proc;
+    try {
+      // its own process group: Stop ends the whole tree (swift build starts swift-frontend, clang, ld)
+      proc = spawn(exe, args, { cwd, env: toolEnv, detached: true });
+    } catch (e) { return { ok: false, error: String(e.message || e) }; }
+    consoleProc = proc;
+    proc.stdout.setEncoding('utf8'); proc.stderr.setEncoding('utf8');
+    proc.stdout.on('data', d => send('console:event', { text: d }));
+    proc.stderr.on('data', d => send('console:event', { text: d, err: true }));
+    proc.on('error', e => send('console:event', { text: String(e.message || e) + '\n', err: true }));
+    proc.on('close', code => { if (consoleProc === proc) consoleProc = null; send('console:event', { done: true, code }); });
+    return { ok: true, cwd };
+  });
+  ipcMain.handle('console:kill', () => {
+    if (!consoleProc) return false;
+    try { killProcessTree(consoleProc); } catch {}
+    return true;
+  });
   ipcMain.handle('lsp:start', (_e, root) => lspStart(root));
   ipcMain.handle('lsp:stop', () => lspStop());
   ipcMain.handle('lsp:request', async (_e, method, params) => {
     if (!lsp) return { error: { message: 'SourceKit is not running' } };
+    if (method === 'textDocument/completion') {
+      // SourceKit answers one semantic request at a time: a full type check for live issues (seconds on Windows) kept
+      // the list from showing while typing. Typing wins: the check is cancelled and the editor asks for it again.
+      for (const [id, p] of lsp.pending) {
+        if (p.method === 'textDocument/diagnostic') lspWrite(lsp, { jsonrpc: '2.0', method: '$/cancelRequest', params: { id } });
+      }
+    }
     return lspRequest(lsp, method, params, method === 'textDocument/completion' ? 20000 : 30000);
   });
   ipcMain.handle('lsp:notify', (_e, method, params) => { if (lsp) lspWrite(lsp, { jsonrpc: '2.0', method, params }); });
+  ipcMain.handle('lsp:applyEditResult', (_e, id, result) => { applyEditWaiters.get(id)?.(result || { applied: false }); });
 
   ipcMain.handle('state:get', () => loadState());
   ipcMain.handle('state:set', (_e, patch) => saveState(patch));
@@ -2187,6 +2448,13 @@ function registerIpc() {
   ipcMain.handle('dialog:confirm', async (_e, { message, detail, buttons }) => {
     const r = await dialog.showMessageBox(win, { type: 'warning', message, detail, buttons, defaultId: 0, cancelId: buttons.length - 1, noLink: true });
     return r.response;
+  });
+  // Settings ▸ Language: the page is built in one language, so it starts again (location.reload() is a navigation,
+  // which will-navigate below refuses)
+  ipcMain.handle('window:reload', () => {
+    if (consoleProc) { try { killProcessTree(consoleProc); } catch {} consoleProc = null; }
+    setImmediate(() => win.webContents.reload());
+    return true;
   });
 
   ipcMain.handle('project:create', (_e, opts) => createProject(opts));
@@ -2517,6 +2785,12 @@ function registerIpc() {
   ipcMain.handle('app:devtools', () => win.webContents.toggleDevTools());
   ipcMain.handle('app:fullscreen', () => win.setFullScreen(!win.isFullScreen()));
   ipcMain.handle('app:version', () => app.getVersion());
+  // Settings ▸ Diagnostics: one check at a time (the page shows them as they finish), then the fixes
+  ipcMain.handle('doctor:list', () => DOCTOR_IDS);
+  ipcMain.handle('doctor:check', (_e, id, root) => doctorCheck(id, root).catch(e => ({ status: 'error', data: { cause: 'internal', log: String(e?.message || e) } })));
+  ipcMain.handle('doctor:fix', (_e, action, root) => doctorFix(action, root).catch(e => ({ ok: false, log: String(e?.message || e) })));
+  // first-run setup (setup.js): on Ubuntu its packages through pkexec apt-get and Swift from swift.org, on a Mac Apple's
+  // Command Line Tools — each with a %
   ipcMain.handle('toolchain:install', () => {
     if (!IS_MAC) return shell.openExternal('https://www.swift.org/install/linux/');
     // Apple's own installer for the Command Line Tools (swiftc, SourceKit-LSP, LLDB, git); Xcode works too
@@ -2525,6 +2799,22 @@ function registerIpc() {
     p.on('close', code => { if (code !== 0) shell.openExternal('https://www.swift.org/install/macos/'); });
   });
   ipcMain.handle('app:platform', () => process.platform);
+  ipcMain.handle('setup:needed', () => setupNeeded());
+  ipcMain.handle('setup:state', () => setupState());
+  ipcMain.handle('setup:cancel', () => cancelSetup());
+  ipcMain.handle('setup:run', async (_e, ids, force) => {
+    const parts = (Array.isArray(ids) ? ids : []).filter(id => (IS_MAC ? ['clt'] : ['syslibs', 'toolchain']).includes(id));
+    const res = await runSetup(parts, {
+      onProgress: s => send('setup:progress', s),
+      stillNeeded: async id => (await setupNeeded()).includes(id),
+      afterPart: () => refreshEnv(),
+      force: !!force,
+      packages: IS_MAC ? [] : (await missingAptPackages()) || [],
+      swiftDir: SWIFT_HOME,
+    });
+    refreshEnv();
+    return res;
+  });
   // updates: update.json on the website (updater.js) — download with progress, then a silent install that restarts the app
   ipcMain.handle('update:check', () => updater.check());
   ipcMain.handle('update:download', () => updater.download(cacheDir, p => send('update:progress', p)));

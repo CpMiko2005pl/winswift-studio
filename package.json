@@ -1,7 +1,7 @@
 {
   "name": "winswift-studio-linux",
   "productName": "WinSwift Studio for Linux",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "Swift and SwiftUI development studio for Ubuntu x86_64",
   "main": "main.js",
   "author": "BiNoX",

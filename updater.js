@@ -27,7 +27,9 @@ async function check() {
     const differences = version.split('.').map((n, i) => Number(n) - Number(current.split('.')[i]));
     available = differences.find(n => n !== 0) > 0 ? { latest: version, url: url.href, sha256: m.sha256 } : null;
     return { current, latest: version, available: differences.find(n => n !== 0) > 0,
-      notes: m.notes || '', notesEn: m.notes_en || '', url: url.href, sha256: m.sha256, canInstall: false };
+      notes: m.notes || '', notesEn: m.notes_en || '', url: url.href, sha256: m.sha256, canInstall: false,
+      // "label": "unstable" marks a test version (the update sheet shows a badge); updates are never forced
+      channel: /^[a-z]{1,16}$/i.test(m.label || '') ? m.label.toLowerCase() : '', mandatory: false };
   } catch { return { current, offline: true }; }
 }
 

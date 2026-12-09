@@ -18,6 +18,7 @@ const context = vm.createContext({ process, console, Buffer, setTimeout, clearTi
   __dirname: path.dirname(main), require: name => {
     if (name === 'electron') return { app, Menu: { setApplicationMenu() {}, buildFromTemplate: t => t } };
     if (name === './activation.js' || name === './updater') return {};
+    if (name === './setup') return { runSetup: async () => ({}), cancelSetup: () => false, setupState: () => ({ running: false, parts: [] }) };
     return fromMain(name);
   } });
 vm.runInContext(fs.readFileSync(main, 'utf8'), context, { filename: main });

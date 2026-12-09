@@ -16,7 +16,7 @@ function renderer() {
     api: { on: (name, fn) => events.set(name, fn), lspNotify() {} }
   });
   const run = source => vm.runInContext(source, ctx);
-  for (const name of ['sf-symbols', 'swift-lang', 'app', 'lsp']) run(fs.readFileSync(path.join(__dirname, '../src/' + name + '.js'), 'utf8'));
+  for (const name of ['i18n', 'sf-symbols', 'swift-lang', 'app', 'lsp']) run(fs.readFileSync(path.join(__dirname, '../src/' + name + '.js'), 'utf8'));
   run('renderIssues = renderReports = renderTree = updateActivityIssues = setStatus = updateRunButtons = finishBuildLog = () => {}');
   const root = '/Projekt', file = root + '/View.swift';
   const model = { revision: 1, getValue: () => 'import SwiftUI', isDisposed: () => false,

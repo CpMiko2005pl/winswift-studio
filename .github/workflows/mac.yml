@@ -32,7 +32,7 @@ jobs:
       - run: npm ci
       - run: cc -O2 -Wall -Wextra runtime/debug-launch.c -o build/debug-launch
       - name: Unit tests
-        run: node --test tests/xcodeproj.test.js tests/rewrite.test.js tests/issues.test.js tests/source-control.test.js
+        run: node --test tests/xcodeproj.test.js tests/rewrite.test.js tests/issues.test.js tests/source-control.test.js tests/i18n.test.js tests/placeholders.test.js tests/fixit.test.js
       - name: SwiftUI runtime and nine sample apps
         if: ${{ !cancelled() }}
         run: |
@@ -86,7 +86,9 @@ jobs:
               const [file, version, arch] = process.argv.slice(1);
               const sha256 = crypto.createHash("sha256").update(fs.readFileSync("dist-mac/" + file)).digest("hex");
               const url = "https://winswift.tacticalops.fun/mac/" + arch + "/" + file;
-              fs.writeFileSync("dist-mac/update-mac-" + arch + ".json", JSON.stringify({ channel: "mac-" + arch, version, url, sha256 }, null, 2) + "\n");
+              // packaging/update-info.json: the changelog for the update sheet and the label (unstable) of a test version
+              const info = fs.existsSync("packaging/update-info.json") ? JSON.parse(fs.readFileSync("packaging/update-info.json", "utf8")) : {};
+              fs.writeFileSync("dist-mac/update-mac-" + arch + ".json", JSON.stringify({ channel: "mac-" + arch, version, url, sha256, label: info.label, notes: info.notes, notes_en: info.notes_en }, null, 2) + "\n");
             ' "$f" "$version" "$arch"
           done
           cd dist-mac && shasum -a 256 *.dmg *.zip > SHA256SUMS.txt && cat SHA256SUMS.txt
@@ -120,5 +122,9 @@ jobs:
           version=$(node -p "require('./package.json').version")
           cp "dist-mac/WinSwift-Studio-$version-mac-arm64.dmg" dist-mac/WinSwift-Studio-mac-arm64.dmg
           cp "dist-mac/WinSwift-Studio-$version-mac-x64.dmg" dist-mac/WinSwift-Studio-mac-x64.dmg
-          gh release create "$GITHUB_REF_NAME" --latest=false --title "WinSwift Studio for Mac $version" --notes-file docs/release-mac.md \
+          # a test version (packaging/update-info.json label) is a pre-release
+          label=$(node -p "(require('./packaging/update-info.json').label || '').toUpperCase()" 2>/dev/null || true)
+          pre=; title="WinSwift Studio for Mac $version"
+          if [ -n "$label" ]; then pre=--prerelease; title="$title — $label"; fi
+          gh release create "$GITHUB_REF_NAME" $pre --latest=false --title "$title" --notes-file docs/release-mac.md \
             dist-mac/*.dmg dist-mac/*.zip dist-mac/update-mac-*.json dist-mac/SHA256SUMS.txt

@@ -186,7 +186,7 @@ $('#cv-pin').onclick = () => {
 $('#cv-scheme').onclick = () => cvPost('toggleAppearance');
 $('#cv-device').onclick = async e => {
   const r = e.currentTarget.getBoundingClientRect();
-  const id = await api.popupMenu([
+  const id = await popupMenu([
     { label: 'Device', submenu: SIM_DEVICES.map(d => ({ id: 'dest:' + d.name, label: d.name, checked: S.device === d.name })) },
     { type: 'separator' },
     { id: 'light', label: 'Light Appearance', checked: CV.scheme !== 'dark' },

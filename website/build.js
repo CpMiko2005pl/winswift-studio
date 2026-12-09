@@ -27,28 +27,22 @@ const SHOTS = ['canvas', 'debugger', 'library', 'canvas-light', 'welcome'];
 
 const FAQ = {
   pl: [
-    ['Czy naprawdę mogę pisać aplikacje na iPhone\'a na Windows?', 'Tak — w Swift i SwiftUI. Kod kompiluje oficjalny kompilator Swift dla Windows, a aplikacja uruchamia się we wbudowanym symulatorze iPhone\'a dzięki otwartej implementacji SwiftUI dla Windows. To świetne rozwiązanie do nauki, prototypów i zadań z programowania iOS na studiach.'],
-    ['Czy potrzebuję Maca?', 'Do pisania i testowania aplikacji — nie. Mac z Xcode jest potrzebny dopiero wtedy, gdy chcesz zbudować plik .ipa, uruchomić aplikację na prawdziwym iPhonie albo wysłać ją do App Store. Ten sam kod SwiftUI otworzysz wtedy w Xcode.'],
-    ['Czy WinSwift Studio jest darmowe?', 'Tak, całkowicie darmowe i open source na licencji MIT. Cały kod źródłowy jest publiczny na GitHubie.'],
-    ['Jakie są wymagania?', 'Windows 10 lub 11 w wersji 64-bitowej, ok. 1 GB miejsca na program oraz kompilator Swift i Visual Studio Build Tools — oba zainstalujesz jednym kliknięciem z poziomu programu (przycisk <b>Install Swift…</b>).'],
-    ['Czy działa na Windows 7 lub 8?', 'Nie. Kompilator Swift dla Windows i Electron, na którym działa program, wymagają Windows 10 lub nowszego.'],
-    ['Czy to jest Xcode na Windows?', 'Nie — to niezależny projekt inspirowany Xcode: podobny interfejs, skróty klawiszowe (Cmd zamienione na Ctrl) i sposób pracy. Nie jest powiązany z Apple ani przez nią wspierany.'],
-    ['Czy obsługuje UIKit i Storyboard?', 'Nie, obsługiwany jest SwiftUI — nowoczesny sposób tworzenia interfejsów na iOS, który Apple poleca dla nowych aplikacji.'],
-    ['Windows pokazuje „System Windows ochronił ten komputer” — co zrobić?', 'Kliknij „Więcej informacji”, a potem „Uruchom mimo to”. Program nie ma płatnego certyfikatu podpisu cyfrowego; jego kod jest publiczny na GitHubie, więc każdy może sprawdzić, co robi.'],
-    ['Jak zaktualizować lub odinstalować program?', 'Program sam informuje o nowych wersjach (Help → Check for Updates…), a nowy instalator instaluje się na starą wersję. Odinstalujesz go w Ustawienia → Aplikacje → Zainstalowane aplikacje → WinSwift Studio. Twoje projekty zostają na dysku.'],
-    ['Jak zgłosić błąd albo pomóc w rozwoju?', 'Na GitHubie są zakładki Issues (zgłoszenia błędów) i Discussions (pytania i pomysły). Pull requesty są mile widziane.'],
+    ['Który instalator wybrać?', 'Na Windows 10 lub 11 x64 pobierz plik .exe. Na Ubuntu 24.04 LTS x86_64 pobierz pakiet .deb. Każda platforma ma osobną numerację wydań.'],
+    ['Jak zainstalować kompilator?', 'Na Windows wybierz Install Swift… w IDE, aby zainstalować Swift i Visual Studio Build Tools. Na Ubuntu zainstaluj osobno toolchain Swift dla Linux. Wydanie Ubuntu sprawdzono ze Swift 6.2.3.'],
+    ['Jak działa licencja?', 'Kod źródłowy jest dostępny na licencji MIT. Gotowe wydanie aktywujesz kluczem licencji albo tokenem 15-minutowej próby z <a href="https://xdecode.cyberscope.pl/">profilu w sklepie</a>.'],
+    ['Co mogę przetestować w symulatorze?', 'Możesz uruchomić widok SwiftUI, kliknąć przycisk i obserwować zmiany stanu. Symulator obsługuje część API SwiftUI. Projekty oparte na Storyboard wymagają Xcode. Na Ubuntu znanym ograniczeniem są filtrowane zapytania SwiftData z #Predicate.'],
+    ['Kiedy potrzebuję Maca?', 'Widoki obsługiwane przez WinSwift możesz edytować i testować lokalnie. Instalacja aplikacji na fizycznym iPhonie, przygotowanie pliku .ipa i publikacja w App Store wymagają Maca z Xcode.'],
+    ['Jak zaktualizować lub odinstalować IDE?', 'Na Windows wybierz Help → Check for Updates…, a do odinstalowania użyj ustawień aplikacji Windows. Na Ubuntu IDE pobiera pakiet z kanału linux-amd64 i weryfikuje sumę SHA-256. Zainstaluj pobrany plik przez APT. Do odinstalowania użyj sudo apt remove winswift-studio-linux.'],
+    ['Gdzie zgłosić problem?', 'Otwórz zgłoszenie w zakładce Issues repozytorium na GitHubie. Podaj system, wersję IDE i Swift oraz kroki potrzebne do odtworzenia problemu.'],
   ],
   en: [
-    ['Can I really build iPhone apps on Windows?', 'Yes — in Swift and SwiftUI. Your code is compiled by the official Swift compiler for Windows, and the app runs in the built-in iPhone simulator thanks to an open implementation of SwiftUI for Windows. It is great for learning, prototyping and iOS programming courses.'],
-    ['Do I need a Mac?', 'Not for writing and testing apps. You only need a Mac with Xcode to build an .ipa file, run the app on a real iPhone or submit it to the App Store — then you open the same SwiftUI code in Xcode.'],
-    ['Is WinSwift Studio free?', 'Yes, completely free and open source under the MIT License. All of the source code is public on GitHub.'],
-    ['What are the requirements?', 'Windows 10 or 11 (64-bit), about 1 GB of disk space for the app, plus the Swift toolchain and Visual Studio Build Tools — both install with one click from inside the app (<b>Install Swift…</b>).'],
-    ['Does it run on Windows 7 or 8?', 'No. The Swift compiler for Windows and Electron, which the app is built on, require Windows 10 or later.'],
-    ['Is this Xcode for Windows?', 'No — it is an independent project inspired by Xcode: a similar interface, keyboard shortcuts (Cmd becomes Ctrl) and workflow. It is not affiliated with or endorsed by Apple.'],
-    ['Does it support UIKit and Storyboards?', 'No, it supports SwiftUI — the modern way to build iOS interfaces that Apple recommends for new apps.'],
-    ['Windows says “Windows protected your PC” — what should I do?', 'Click “More info”, then “Run anyway”. The app is not signed with a paid code-signing certificate; its source code is public on GitHub, so anyone can check what it does.'],
-    ['How do I update or uninstall it?', 'The app tells you about new versions (Help → Check for Updates…), and a new installer simply installs over the old version. Uninstall it from Settings → Apps → Installed apps → WinSwift Studio. Your projects stay on disk.'],
-    ['How can I report a bug or contribute?', 'The GitHub repository has Issues (bug reports) and Discussions (questions and ideas). Pull requests are welcome.'],
+    ['Which installer should I use?', 'Download the .exe for Windows 10 or 11 x64, or the .deb package for Ubuntu 24.04 LTS x86_64. Each platform has its own release numbers.'],
+    ['How do I install the compiler?', 'On Windows, choose Install Swift… in the IDE to install Swift and Visual Studio Build Tools. On Ubuntu, install the Swift toolchain for Linux separately. The Ubuntu release was tested with Swift 6.2.3.'],
+    ['How does licensing work?', 'The source code is available under the MIT license. Activate a packaged release with a license key or a 15-minute trial token from your <a href="https://xdecode.cyberscope.pl/">shop profile</a>.'],
+    ['What can I test in the simulator?', 'Run a SwiftUI view, click a button and watch the state change. The simulator supports a subset of SwiftUI. Storyboard projects require Xcode. Filtered SwiftData queries using #Predicate are a known issue on Ubuntu.'],
+    ['When do I need a Mac?', 'You can edit and test supported views locally. Installing your app on a physical iPhone, building an .ipa file and submitting to the App Store require a Mac with Xcode.'],
+    ['How do I update or uninstall the IDE?', 'On Windows, choose Help → Check for Updates… or uninstall from Windows app settings. On Ubuntu, the IDE downloads the package from the linux-amd64 channel and verifies its SHA-256 checksum. Install the downloaded file with APT. To uninstall, run sudo apt remove winswift-studio-linux.'],
+    ['Where can I report a problem?', 'Open an issue in the GitHub repository. Include your operating system, IDE and Swift versions, and the steps to reproduce the problem.'],
   ],
 };
 
@@ -59,19 +53,18 @@ function faqHtml(lang) {
   return FAQ[lang].map(([q, a], i) => `      <details${i === 0 ? ' open' : ''}><summary>${esc(q)}</summary><p>${a}</p></details>`).join('\n');
 }
 
-function jsonLd(lang) {
+function jsonLd(lang, linuxUrl, linuxVersion) {
   const pl = lang === 'pl';
   const url = pl ? BASE : `${BASE}en/`;
-  const title = pl ? 'WinSwift Studio – Swift i SwiftUI na Windows: aplikacje na iPhone\'a bez Maca' : 'WinSwift Studio – Swift & SwiftUI on Windows: build iPhone apps without a Mac';
+  const title = pl ? 'WinSwift Studio – Swift i SwiftUI na Windows i Ubuntu' : 'WinSwift Studio – Swift and SwiftUI on Windows and Ubuntu';
   const description = pl
-    ? 'Darmowe IDE w stylu Xcode dla Windows 10 i 11. Twórz aplikacje na iPhone\'a w Swift i SwiftUI, testuj w symulatorze iPhone\'a, z podglądem na żywo i debuggerem LLDB.'
-    : 'Free Xcode-style IDE for Windows 10 and 11. Build iPhone apps in Swift and SwiftUI, run them in an iPhone simulator, with live previews and an LLDB debugger.';
-  const features = pl
-    ? ['Symulator iPhone\'a (6 modeli)', 'Podgląd SwiftUI na żywo (#Preview)', 'Debugger LLDB', 'Podpowiedzi i błędy na żywo (SourceKit-LSP)', 'Implementacja SwiftUI dla Windows', 'Interfejs i skróty jak w Xcode', 'Instalacja kompilatora Swift jednym kliknięciem', 'Motyw jasny i ciemny']
-    : ['iPhone simulator (6 models)', 'Live SwiftUI previews (#Preview)', 'LLDB debugger', 'Code completion and live issues (SourceKit-LSP)', 'SwiftUI implementation for Windows', 'Xcode-like interface and shortcuts', 'One-click Swift toolchain setup', 'Light and dark themes'];
-  const steps = pl
-    ? [['Pobierz i zainstaluj', 'Uruchom WinSwift-Studio-Setup.exe i kliknij Dalej → Zainstaluj.'], ['Zainstaluj Swift', 'Przy pierwszym uruchomieniu kliknij Install Swift…'], ['Uruchom aplikację', 'Create New Project → iOS → App i naciśnij Ctrl+R.']]
-    : [['Download and install', 'Run WinSwift-Studio-Setup.exe and click Next → Install.'], ['Install Swift', 'On first launch click Install Swift…'], ['Run your app', 'Create New Project → iOS → App and press Ctrl+R.']];
+    ? 'Edytuj projekty Swift w Monaco, testuj widoki SwiftUI w symulatorze i debuguj z LLDB.'
+    : 'Edit Swift projects in Monaco, test SwiftUI views in the simulator and debug with LLDB.';
+  const features = ['Monaco', 'SourceKit-LSP', 'swiftc', 'SwiftUI #Preview', 'LLDB', '.xcodeproj'];
+  const editions = [
+    { id: 'app', name: 'WinSwift Studio', operatingSystem: ['Windows 10 x64', 'Windows 11 x64'], softwareVersion: VERSION, fileSize: SIZE, downloadUrl: SETUP, softwareRequirements: 'Swift, Visual Studio Build Tools' },
+    { id: 'linux', name: 'WinSwift Studio for Linux', operatingSystem: 'Ubuntu 24.04 LTS x86_64', softwareVersion: linuxVersion, downloadUrl: linuxUrl, softwareRequirements: 'Swift for Linux' },
+  ];
   const graph = {
     '@context': 'https://schema.org',
     '@graph': [
@@ -79,29 +72,18 @@ function jsonLd(lang) {
       { '@type': 'Organization', '@id': `${BASE}#org`, name: 'WinSwift Studio', url: BASE, logo: `${BASE}img/icon-512.png`, sameAs: [REPO] },
       {
         '@type': 'WebPage', '@id': `${url}#webpage`, url, name: title, description, inLanguage: lang,
-        isPartOf: { '@id': `${BASE}#website` }, about: { '@id': `${BASE}#app` },
+        isPartOf: { '@id': `${BASE}#website` }, about: editions.map(({ id }) => ({ '@id': `${BASE}#${id}` })),
         primaryImageOfPage: { '@type': 'ImageObject', url: `${BASE}img/${pl ? 'og-image.png' : 'og-image-en.png'}`, width: 1200, height: 630 },
         datePublished: '2026-10-21', dateModified: TODAY,
       },
-      {
-        '@type': 'SoftwareApplication', '@id': `${BASE}#app`, name: 'WinSwift Studio', alternateName: 'WinSwift',
-        description, url, applicationCategory: 'DeveloperApplication', applicationSubCategory: pl ? 'Środowisko programistyczne (IDE)' : 'Integrated development environment (IDE)',
-        operatingSystem: 'Windows 10, Windows 11', softwareVersion: VERSION, fileSize: SIZE, downloadUrl: SETUP, installUrl: SETUP,
-        softwareRequirements: pl ? 'Windows 10 lub 11 (64-bit), Swift dla Windows, Visual Studio Build Tools' : 'Windows 10 or 11 (64-bit), Swift for Windows, Visual Studio Build Tools',
-        image: `${BASE}img/icon-512.png`, screenshot: SHOTS.map(s => `${BASE}img/${s}-1366.webp`).concat(`${BASE}img/iphone-640.webp`),
-        featureList: features, isAccessibleForFree: true, license: 'https://opensource.org/licenses/MIT', inLanguage: ['pl', 'en'],
-        offers: { '@type': 'Offer', price: '0', priceCurrency: pl ? 'PLN' : 'USD', availability: 'https://schema.org/InStock', url: SETUP },
-        author: { '@id': `${BASE}#org` }, publisher: { '@id': `${BASE}#org` }, sameAs: [REPO],
-        sponsor: [{ '@type': 'Organization', name: 'ProZlecenie.pl', url: 'https://prozlecenie.pl/' }, { '@type': 'Organization', name: 'CyberScope.pl', url: 'https://cyberscope.pl/' }],
-      },
+      ...editions.map(({ id, ...edition }) => ({
+        '@type': 'SoftwareApplication', '@id': BASE + '#' + id, ...edition,
+        description, url, applicationCategory: 'DeveloperApplication',
+        image: BASE + 'img/icon-512.png', featureList: features, author: { '@id': BASE + '#org' },
+      })),
       {
         '@type': 'SoftwareSourceCode', '@id': `${BASE}#source`, name: 'WinSwift Studio', codeRepository: REPO,
         programmingLanguage: ['Swift', 'JavaScript'], license: 'https://opensource.org/licenses/MIT', targetProduct: { '@id': `${BASE}#app` },
-      },
-      {
-        '@type': 'HowTo', '@id': `${url}#howto`, name: pl ? 'Jak zacząć programować na iPhone\'a na Windows' : 'How to start iOS development on Windows',
-        totalTime: 'PT10M', tool: [{ '@type': 'HowToTool', name: 'WinSwift Studio' }],
-        step: steps.map(([name, text], i) => ({ '@type': 'HowToStep', position: i + 1, name, text, url: `${url}#start` })),
       },
       {
         '@type': 'FAQPage', '@id': `${url}#faq`, inLanguage: lang,
@@ -228,8 +210,8 @@ async function main() {
     })()`);
     saveDataUrl(url, path.join(OUT, 'img', file));
   };
-  await og(['Aplikacje na iPhone\'a', 'na Windows'], ['Swift i SwiftUI · symulator iPhone\'a', 'podgląd na żywo · debugger · za darmo'], 'og-image.png');
-  await og(['Build iPhone apps', 'on Windows'], ['Swift & SwiftUI · iPhone simulator', 'live previews · debugger · free'], 'og-image-en.png');
+  await og(['Swift i SwiftUI', 'Windows i Ubuntu'], ['Monaco · SourceKit-LSP · LLDB', 'Symulator i podgląd SwiftUI'], 'og-image.png');
+  await og(['Swift and SwiftUI', 'Windows & Ubuntu'], ['Monaco · SourceKit-LSP · LLDB', 'Simulator and SwiftUI previews'], 'og-image-en.png');
   // 4:3 card thumbnail for tacticalops.fun/files (not part of this site)
   {
     const url = await js(`(async () => {
@@ -245,7 +227,7 @@ async function main() {
       const icon = await load(${JSON.stringify(dataUrl(path.join(ROOT, 'build', 'web', 'icon-512.png')))});
       g.shadowColor = 'rgba(139,92,246,.6)'; g.shadowBlur = 40; g.drawImage(icon, 56, 70, 150, 150); g.shadowColor = 'transparent';
       g.fillStyle = '#fff'; g.font = '800 50px OGInter'; g.fillText('WinSwift', 56, 300); g.fillText('Studio', 56, 356);
-      const t = 'na Windows'; g.font = '800 34px OGInter';
+      const t = 'Windows i Ubuntu'; g.font = '800 34px OGInter';
       g.fillStyle = 'rgba(238,235,255,.85)'; g.fillText('Aplikacje na iPhone\\'a', 56, 430);
       const gr = g.createLinearGradient(56, 0, 56 + g.measureText(t).width, 0); gr.addColorStop(0, '#ffb04a'); gr.addColorStop(.5, '#ff3d8b'); gr.addColorStop(1, '#b07bff');
       g.fillStyle = gr; g.fillText(t, 56, 474);
@@ -259,7 +241,7 @@ async function main() {
   // pages
   const page = (file, lang) => {
     let html = fs.readFileSync(path.join(SRC, file), 'utf8');
-    const rep = { LINUX_DEB, CSS, JS, LICZNIK, VERSION, SIZE, YEAR: String(new Date().getFullYear()), FAQ_HTML: faqHtml(lang), JSONLD: jsonLd(lang) };
+    const rep = { LINUX_DEB, LINUX_FILE: deb, LINUX_VERSION: manifest.version, CSS, JS, LICZNIK, VERSION, SIZE, YEAR: String(new Date().getFullYear()), FAQ_HTML: faqHtml(lang), JSONLD: jsonLd(lang, new URL(LINUX_DEB, BASE).href, manifest.version) };
     html = html.replace(/\{\{(\w+)\}\}/g, (m, k) => (k in rep ? rep[k] : m));
     fs.writeFileSync(path.join(OUT, file), html);
   };
@@ -279,26 +261,24 @@ async function main() {
 </urlset>
 `);
   fs.writeFileSync(path.join(OUT, 'site.webmanifest'), JSON.stringify({
-    name: 'WinSwift Studio', short_name: 'WinSwift', description: 'Swift & SwiftUI on Windows — build iPhone apps without a Mac',
+    name: 'WinSwift Studio', short_name: 'WinSwift', description: 'Projekty Swift i podgląd SwiftUI na Windows i Ubuntu',
     start_url: '/', scope: '/', display: 'browser', background_color: '#0a0720', theme_color: '#120c34', lang: 'pl',
     icons: [{ src: '/img/icon-192.png', sizes: '192x192', type: 'image/png' }, { src: '/img/icon-512.png', sizes: '512x512', type: 'image/png' }],
   }, null, 2));
   fs.writeFileSync(path.join(OUT, `${INDEXNOW}.txt`), INDEXNOW);
   fs.writeFileSync(path.join(OUT, 'llms.txt'), `# WinSwift Studio
 
-> Free, open-source, Xcode-style IDE for Windows 10 and 11 for building iPhone apps in Swift and SwiftUI — with an iPhone simulator, live SwiftUI previews (#Preview canvas), an LLDB debugger and SourceKit-LSP code completion. No Mac needed for writing and testing; building .ipa files or publishing to the App Store still requires a Mac with Xcode.
+> WinSwift Studio is an IDE for editing Swift projects in Monaco, building with swiftc, testing supported SwiftUI views in a built-in iPhone simulator and debugging with LLDB. It opens Xcode projects and uses SourceKit-LSP for editor diagnostics.
 
-- Version: ${VERSION} (Windows 10/11, 64-bit), license: MIT, price: free
-- Download (installer): ${SETUP}
-- Portable ZIP: ${ZIP}
-- Source code: ${REPO}
+- Windows 10/11 x64, version ${VERSION}: ${SETUP}
+- Windows portable ZIP: ${ZIP}
+- Ubuntu 24.04 LTS x86_64, version ${manifest.version}: ${new URL(LINUX_DEB, BASE).href}
+- Windows compiler setup: Install Swift… installs Swift and Visual Studio Build Tools.
+- Ubuntu compiler setup: install the Swift toolchain separately. Tested with Swift 6.2.3.
+- Packaged releases: license key or 15-minute trial token from https://xdecode.cyberscope.pl/
+- Source license: MIT. Windows repository: ${REPO}
 - Website: ${BASE} (Polish), ${BASE}en/ (English)
-
-## Key facts
-- Uses the official Swift 6 compiler for Windows (swift.org) plus an open reimplementation of the SwiftUI API that renders in a built-in iPhone simulator window (iPhone 16 Pro, 16 Pro Max, 16, 16 Plus, 16e, SE).
-- Supports SwiftUI (NavigationStack, List, Form, TabView, @State, @Binding, @Observable, @AppStorage, alerts, sheets, gestures, localization, asset catalogs). UIKit and Storyboards are not supported.
-- One-click setup: per-user installer without admin rights; the app installs the Swift toolchain and Visual Studio Build Tools via winget.
-- Not affiliated with Apple Inc. Sponsors: ProZlecenie.pl (https://prozlecenie.pl/) and CyberScope.pl (https://cyberscope.pl/).
+- The simulator implements a subset of SwiftUI. Deploying to a physical iPhone or the App Store requires a Mac with Xcode.
 `);
   console.log(`site built: ${OUT} (v${VERSION}, ${SIZE}, css ${CSS}, js ${JS}, IndexNow key ${INDEXNOW})`);
 }

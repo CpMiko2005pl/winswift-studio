@@ -3,9 +3,9 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>WinSwift Studio – Swift &amp; SwiftUI on Windows: build iPhone apps without a Mac</title>
-<meta name="description" content="Free Xcode-style IDE for Windows 10 and 11: build iPhone apps in Swift and SwiftUI with an iPhone simulator, live previews and a debugger. No Mac needed.">
-<meta name="keywords" content="Swift on Windows, SwiftUI on Windows, Xcode for Windows, Xcode alternative, iOS development on Windows, iPhone app development on Windows, iPhone simulator for Windows, learn Swift">
+<title>WinSwift Studio – Swift and SwiftUI on Windows and Ubuntu</title>
+<meta name="description" content="Edit Swift projects in Monaco, test SwiftUI views in the simulator and debug with LLDB. Download the Windows 10/11 installer or the Ubuntu 24.04 x86_64 package.">
+<meta name="keywords" content="Swift, SwiftUI, Windows, Ubuntu Linux, iPhone simulator, SourceKit-LSP, LLDB">
 <meta name="robots" content="index, follow, max-image-preview:large, max-snippet:-1, max-video-preview:-1">
 <meta name="author" content="WinSwift Studio">
 <meta name="application-name" content="WinSwift Studio">
@@ -19,15 +19,15 @@
 <meta property="og:locale" content="en_US">
 <meta property="og:locale:alternate" content="pl_PL">
 <meta property="og:url" content="https://winswift.tacticalops.fun/en/">
-<meta property="og:title" content="WinSwift Studio – build iPhone apps in Swift &amp; SwiftUI on Windows">
-<meta property="og:description" content="Free Xcode-style IDE for Windows 10 and 11: iPhone simulator, live SwiftUI previews, LLDB debugger and code completion. No Mac needed.">
+<meta property="og:title" content="WinSwift Studio – Swift and SwiftUI on Windows and Ubuntu">
+<meta property="og:description" content="Edit Swift projects in Monaco, test SwiftUI views in the simulator and debug with LLDB. Download the Windows 10/11 installer or the Ubuntu 24.04 x86_64 package.">
 <meta property="og:image" content="https://winswift.tacticalops.fun/img/og-image-en.png">
 <meta property="og:image:width" content="1200">
 <meta property="og:image:height" content="630">
 <meta property="og:image:alt" content="WinSwift Studio – SwiftUI editor with an iPhone preview on Windows">
 <meta name="twitter:card" content="summary_large_image">
-<meta name="twitter:title" content="WinSwift Studio – Swift &amp; SwiftUI on Windows">
-<meta name="twitter:description" content="Build iPhone apps on Windows 10 and 11: simulator, live previews, debugger. Free and open source.">
+<meta name="twitter:title" content="WinSwift Studio – Swift and SwiftUI on Windows and Ubuntu">
+<meta name="twitter:description" content="Edit Swift projects in Monaco, test SwiftUI views in the simulator and debug with LLDB. Download the Windows 10/11 installer or the Ubuntu 24.04 x86_64 package.">
 <meta name="twitter:image" content="https://winswift.tacticalops.fun/img/og-image-en.png">
 <link rel="icon" href="/favicon.ico" sizes="any">
 <link rel="icon" href="/icon.svg" type="image/svg+xml">
@@ -66,9 +66,9 @@
 <section class="hero" aria-labelledby="h1">
   <div class="wrap">
     <div>
-      <a class="pill" href="https://github.com/CpMiko2005pl/winswift-studio/releases/latest" rel="noopener"><b>New</b> Version <span data-version>{{VERSION}}</span> — one-click installer</a>
-      <h1 id="h1">Build iPhone apps <span class="gt">on Windows</span></h1>
-      <p class="lead"><strong>WinSwift Studio</strong> is a free, Xcode-style IDE for <strong>Windows 10 and 11</strong>. Write <strong>Swift and SwiftUI</strong>, run your app in an <strong>iPhone simulator</strong>, see live previews and debug — no Mac required.</p>
+      <a class="pill" href="#downloads">Windows <span data-version>{{VERSION}}</span> · Ubuntu {{LINUX_VERSION}}</a>
+      <h1 id="h1">Develop SwiftUI apps <span class="gt">on Windows and Ubuntu</span></h1>
+      <p class="lead">Open an Xcode project, write <strong>Swift and SwiftUI</strong>, and interact with a running preview. See diagnostics in the editor and set a breakpoint to inspect your app with LLDB.</p>
       <div class="cta" id="downloads">
         <a class="btn btn-primary" href="https://github.com/CpMiko2005pl/winswift-studio/releases/latest/download/WinSwift-Studio-Setup.exe">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12M7 10l5 5 5-5M5 21h14"/></svg>
@@ -81,9 +81,8 @@
         </a>
       </div>
       <div class="meta">
-        <span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12l5 5L20 7"/></svg>Windows 10 &amp; 11 (64-bit)</span>
-        <span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12l5 5L20 7"/></svg>Free &amp; open source (MIT)</span>
-        <span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12l5 5L20 7"/></svg>No sign-up, no admin rights</span>
+        <span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12l5 5L20 7"/></svg>Windows 10/11 or Ubuntu 24.04 · x86_64</span>
+        <span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12l5 5L20 7"/></svg>15-minute trial</span>
       </div>
     </div>
     <div class="stage">
@@ -112,7 +111,7 @@
     <div class="center rv">
       <span class="eyebrow">Features</span>
       <h2 id="h-features">Everything for your first iPhone app</h2>
-      <p class="sub">iOS development on Windows without the hassle: an editor, the Swift compiler, an iPhone simulator, SwiftUI previews and a debugger in one app that looks and works like Xcode.</p>
+      <p class="sub">Monaco shows SourceKit-LSP diagnostics as you type. The Swift compiler builds your project and the simulator renders your SwiftUI views.</p>
     </div>
     <div class="features">
       <article class="card rv"><div class="ic o"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="7" y="2" width="10" height="20" rx="3"/><path d="M11 18h2"/></svg></div>
@@ -124,12 +123,12 @@
       <article class="card rv"><div class="ic v"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l1.8 4.6L18.5 9l-4.7 1.4L12 15l-1.8-4.6L5.5 9l4.7-1.4zM19 15l.8 2.2L22 18l-2.2.8L19 21l-.8-2.2L16 18l2.2-.8z"/></svg></div>
         <h3>Completion &amp; live issues</h3><p>SourceKit-LSP: code completion, Quick Help, Rename, Code Actions and one-click fix-its, with errors highlighted while you type.</p></article>
       <article class="card wide rv"><div class="ic g"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 2l9 5-9 5-9-5zM3 12l9 5 9-5M3 17l9 5 9-5"/></svg></div>
-        <h3>SwiftUI on Windows</h3><p>An open implementation of SwiftUI for Windows runs your code in the simulator without a Mac. Supported, among others:</p>
+        <h3>SwiftUI previews</h3><p>The simulator renders views with the project’s SwiftUI implementation. Supported features include:</p>
         <ul><li><code>NavigationStack</code>, <code>List</code>, <code>Form</code>, <code>TabView</code>, <code>ScrollView</code>, grids and stacks</li><li><code>@State</code>, <code>@Binding</code>, <code>@Observable</code>, <code>@AppStorage</code>, <code>@Environment</code></li><li>alerts, sheets, menus, gestures, animations, images and SF Symbols</li><li>Localizable, String Catalog, Asset Catalog, CoreLocation and Combine</li></ul></article>
       <article class="card rv"><div class="ic y"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M9 3v18M3 9h6"/></svg></div>
         <h3>Feels like Xcode</h3><p>Navigators, inspectors, a Library with SF Symbols, Edit Scheme, Open Quickly and familiar shortcuts (Cmd becomes Ctrl).</p></article>
       <article class="card rv"><div class="ic o"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M13 2L4 14h7l-1 8 9-12h-7z"/></svg></div>
-        <h3>One-click setup</h3><p>An installer without admin rights, and the Swift toolchain is one click away with <b>Install Swift…</b> — the app checks for updates on its own.</p></article>
+        <h3>Xcode projects</h3><p>Open an .xcodeproj or a project folder. Settings and file references are stored in project.pbxproj so you can reopen the same project in Xcode on a Mac.</p></article>
       <article class="card rv"><div class="ic p"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 3a9 9 0 0 0 0 18z" fill="currentColor"/></svg></div>
         <h3>Themes &amp; shortcuts</h3><p>Light and dark appearance, editor themes, fonts and custom key bindings — all in Settings (Ctrl+,).</p></article>
     </div>
@@ -167,7 +166,7 @@
     <div class="rv">
       <span class="eyebrow">Just like Xcode</span>
       <h2 id="h-code">Write SwiftUI — the iPhone shows it instantly</h2>
-      <p class="sub" style="margin-bottom:0">The same language and the same code as on a Mac. Learn Swift on your Windows PC and open the finished project in Xcode later.</p>
+      <p class="sub" style="margin-bottom:0">The same language and the same code as on a Mac. Learn Swift on Windows or Ubuntu and open the finished project in Xcode later.</p>
       <ul class="checks">
         <li><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12l5 5L20 7"/></svg><span><b>The real Swift 6 compiler</b> from swift.org — no dialect, no transpiling.</span></li>
         <li><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12l5 5L20 7"/></svg><span><b>Xcode-style files:</b> Assets, Localizable, String Catalog, Info and project settings.</span></li>
@@ -201,15 +200,13 @@
   <div class="wrap">
     <div class="center rv">
       <span class="eyebrow">Up and running in minutes</span>
-      <h2 id="h-start">How to start iOS development on Windows</h2>
-      <p class="sub">Three steps — no Mac, no developer account, no terminal setup.</p>
+      <h2 id="h-start">Install and run your first project</h2>
     </div>
     <div class="steps">
-      <div class="step rv"><h3>Download and install</h3><p>Run <code>WinSwift-Studio-Setup.exe</code> and click <b>Next → Install</b>. No administrator rights needed — shortcuts appear on the desktop and in the Start menu.</p></div>
-      <div class="step rv"><h3>Install Swift in one click</h3><p>On first launch click the <b>Install Swift…</b> button — the app installs the Swift toolchain and Visual Studio Build Tools (Windows asks for approval once).</p></div>
-      <div class="step rv"><h3>New project → Ctrl+R</h3><p><b>Create New Project → iOS → App</b> and press <b>Ctrl+R</b>. Your app launches in the iPhone simulator (the first run takes 1–2 minutes).</p></div>
+      <div class="step rv"><h3>Windows 10/11 x64</h3><p>Run <b>WinSwift-Studio-Setup.exe</b>. In the IDE, choose <b>Install Swift…</b> to install the compiler and Visual Studio Build Tools.</p></div>
+      <div class="step rv"><h3>Ubuntu 24.04 LTS x86_64</h3><p>From the download folder, run <code>sudo apt install ./{{LINUX_FILE}}</code>. Install the <a href="https://www.swift.org/install/linux/">Swift toolchain for Linux</a> separately. This release was tested with Swift 6.2.3.</p></div>
+      <div class="step rv"><h3>Activate and run a project</h3><p>Enter your license key or 15-minute trial token from your <a href="https://xdecode.cyberscope.pl/">shop profile</a>. Open a SwiftUI project or choose <b>Create New Project → iOS → App</b>, then press <b>Ctrl+R</b>.</p></div>
     </div>
-    <p class="note rv"><b>Windows says “Windows protected your PC”?</b> Click “More info” → “Run anyway”. The app is free and not signed with a paid certificate; its source code is public on GitHub.</p>
   </div>
 </section>
 
@@ -217,7 +214,7 @@
   <div class="wrap">
     <div class="center rv">
       <span class="eyebrow">Comparison</span>
-      <h2 id="h-compare">An Xcode alternative for Windows</h2>
+      <h2 id="h-compare">WinSwift Studio, Xcode and VS Code</h2>
       <p class="sub">Honestly: what WinSwift Studio gives you, and what still needs a Mac.</p>
     </div>
     <div class="table-wrap rv">
@@ -225,10 +222,10 @@
         <caption class="sr-only">WinSwift Studio compared with Xcode and VS Code with Swift</caption>
         <thead><tr><th scope="col">Feature</th><th scope="col" class="me">WinSwift Studio</th><th scope="col">Xcode</th><th scope="col">VS Code + Swift</th></tr></thead>
         <tbody>
-          <tr><td>Operating system</td><td class="me"><span class="ok">Windows 10 / 11</span></td><td>macOS only</td><td>Windows, macOS, Linux</td></tr>
-          <tr><td>Price</td><td class="me"><span class="ok">free</span></td><td>free (needs a Mac)</td><td>free</td></tr>
+          <tr><td>Operating system</td><td class="me"><span class="ok">Windows 10/11, Ubuntu 24.04</span></td><td>macOS only</td><td>Windows, macOS, Linux</td></tr>
+          <tr><td>Price</td><td class="me"><span class="ok">license or 15-minute trial</span></td><td>free (needs a Mac)</td><td>free</td></tr>
           <tr><td>Swift</td><td class="me"><span class="ok">yes, Swift 6</span></td><td><span class="ok">yes</span></td><td><span class="ok">yes</span></td></tr>
-          <tr><td>SwiftUI</td><td class="me"><span class="ok">yes</span> (Windows implementation)</td><td><span class="ok">yes</span></td><td><span class="no">no</span></td></tr>
+          <tr><td>SwiftUI</td><td class="me"><span class="ok">yes</span> (WinSwift implementation)</td><td><span class="ok">yes</span></td><td><span class="no">no</span></td></tr>
           <tr><td>iPhone simulator</td><td class="me"><span class="ok">built in</span></td><td><span class="ok">official</span></td><td><span class="no">none</span></td></tr>
           <tr><td><code>#Preview</code> canvas</td><td class="me"><span class="ok">yes</span></td><td><span class="ok">yes</span></td><td><span class="no">no</span></td></tr>
           <tr><td>LLDB debugger</td><td class="me"><span class="ok">yes</span></td><td><span class="ok">yes</span></td><td><span class="ok">yes</span></td></tr>
@@ -246,7 +243,7 @@
     <div class="center rv">
       <span class="eyebrow">FAQ</span>
       <h2 id="h-faq">Frequently asked questions</h2>
-      <p class="sub">Swift on Windows, SwiftUI without a Mac, requirements and installation.</p>
+      <p class="sub">Requirements, activation, updates and iOS compatibility.</p>
     </div>
     <div class="faq">
 {{FAQ_HTML}}
@@ -258,7 +255,7 @@
   <div class="wrap">
     <div class="center rv">
       <span class="eyebrow">Sponsors</span>
-      <h2 id="h-sponsors">They keep WinSwift Studio free</h2>
+      <h2 id="h-sponsors">WinSwift Studio sponsors</h2>
       <p class="sub">The project is supported by companies we trust and recommend.</p>
     </div>
     <div class="sp-grid">
@@ -281,11 +278,11 @@
     <div class="final rv">
       <img src="/img/icon-192.png" width="96" height="96" alt="WinSwift Studio icon" loading="lazy">
       <h2 id="h-final">Build your first iPhone app today</h2>
-      <p class="sub">Free, open source and ready in minutes. All you need is a Windows PC.</p>
+      <p class="sub">Choose the installer for your operating system.</p>
       <div class="cta">
         <a class="btn btn-primary" href="https://github.com/CpMiko2005pl/winswift-studio/releases/latest/download/WinSwift-Studio-Setup.exe"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12M7 10l5 5 5-5M5 21h14"/></svg>Download for Windows <small>.exe · <span data-size>{{SIZE}}</span></small></a>
         <a class="btn btn-ghost" href="{{LINUX_DEB}}" download>Download for Linux <small>.deb · Ubuntu x86_64</small></a>
-        <a class="btn btn-ghost" href="https://github.com/CpMiko2005pl/winswift-studio/releases/latest/download/WinSwift-Studio-Windows-x64.zip">Portable version (ZIP)</a>
+        <a class="btn btn-ghost" href="https://github.com/CpMiko2005pl/winswift-studio/releases/latest/download/WinSwift-Studio-Windows-x64.zip">Windows portable (.zip)</a>
       </div>
     </div>
   </div>
@@ -296,14 +293,14 @@
   <div class="wrap">
     <div class="about">
       <a class="brand" href="/en/"><img src="/img/icon-64.png" width="34" height="34" alt="">WinSwift Studio</a>
-      <p style="max-width:30em;margin:14px 0 0">A free IDE for building iPhone apps in Swift and SwiftUI on Windows 10 and 11 — with an iPhone simulator, live previews and a debugger.</p>
+      <p style="max-width:30em;margin:14px 0 0">Edit Swift projects in Monaco, test SwiftUI views in the simulator and debug with LLDB. Download the Windows 10/11 installer or the Ubuntu 24.04 x86_64 package.</p>
     </div>
     <div>
       <h4>Download</h4>
       <ul>
         <li><a href="https://github.com/CpMiko2005pl/winswift-studio/releases/latest/download/WinSwift-Studio-Setup.exe">Windows (.exe)</a></li>
         <li><a href="{{LINUX_DEB}}" download>Linux (.deb · Ubuntu x86_64)</a></li>
-        <li><a href="https://github.com/CpMiko2005pl/winswift-studio/releases/latest/download/WinSwift-Studio-Windows-x64.zip">Portable version (ZIP)</a></li>
+        <li><a href="https://github.com/CpMiko2005pl/winswift-studio/releases/latest/download/WinSwift-Studio-Windows-x64.zip">Windows portable (.zip)</a></li>
         <li><a href="https://github.com/CpMiko2005pl/winswift-studio/releases" rel="noopener">All releases</a></li>
         <li><a href="https://github.com/CpMiko2005pl/winswift-studio" rel="noopener">Source code</a></li>
       </ul>
@@ -317,7 +314,7 @@
         <li><a href="/" hreflang="pl" lang="pl">Wersja polska</a></li>
       </ul>
     </div>
-    <p class="legal">© <span data-year>{{YEAR}}</span> WinSwift Studio · MIT License · sponsors: <a href="https://prozlecenie.pl/?utm_source=winswift-studio&amp;utm_medium=website" rel="sponsored noopener">ProZlecenie.pl</a>, <a href="https://cyberscope.pl/?utm_source=winswift-studio&amp;utm_medium=website" rel="sponsored noopener">CyberScope.pl</a> · <a href="https://tacticalops.fun/">tacticalops.fun</a><br>
+    <p class="legal">© <span data-year>{{YEAR}}</span> WinSwift Studio · Source code: MIT · sponsors: <a href="https://prozlecenie.pl/?utm_source=winswift-studio&amp;utm_medium=website" rel="sponsored noopener">ProZlecenie.pl</a>, <a href="https://cyberscope.pl/?utm_source=winswift-studio&amp;utm_medium=website" rel="sponsored noopener">CyberScope.pl</a> · <a href="https://tacticalops.fun/">tacticalops.fun</a><br>
     Not affiliated with or endorsed by Apple Inc. Xcode, Swift, SwiftUI, iPhone and iOS are trademarks of Apple Inc. Windows is a trademark of Microsoft Corporation. Names are used only to describe compatibility.</p>
   </div>
 </footer>

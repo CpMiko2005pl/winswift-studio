@@ -5,7 +5,7 @@
 <p align="center">🌐 <a href="https://winswift.tacticalops.fun/"><b>winswift.tacticalops.fun</b></a> · <a href="https://winswift.tacticalops.fun/en/">English</a></p>
 
 <p align="center"><b>Twórz aplikacje na iPhone'a w Swift i SwiftUI na Windows 10/11 lub na Linuksie (Ubuntu 24.04 x86_64).</b><br>
-Build iPhone apps in Swift &amp; SwiftUI on Windows or Linux with an iPhone simulator, live previews and a debugger.</p>
+Edit Swift projects and test SwiftUI views on Windows 10/11 or Ubuntu 24.04 x86_64 with an iPhone simulator, live previews and LLDB.</p>
 
 <p align="center">
   <a href="https://github.com/CpMiko2005pl/winswift-studio/releases/latest/download/WinSwift-Studio-Setup.exe"><img src="https://img.shields.io/badge/Pobierz-Windows%20(.exe)-0078D6?style=for-the-badge" alt="Pobierz na Windows (.exe)"></a>
@@ -34,20 +34,31 @@ Build iPhone apps in Swift &amp; SwiftUI on Windows or Linux with an iPhone simu
 
 > Windows pokazuje „System Windows ochronił ten komputer”? Kliknij **Więcej informacji → Uruchom mimo to** — program nie ma płatnego podpisu cyfrowego.
 
-**Aktywacja:** przy pierwszym uruchomieniu wklej klucz licencyjny (`WS1-…`) albo token **15-minutowej darmowej próby** — oba są w Twoim profilu w sklepie **[xdecode.cyberscope.pl](https://xdecode.cyberscope.pl/)**. Klucz działa na jednym komputerze naraz: w *Ustawieniach → Licencja* możesz go dezaktywować i aktywować na innym. Aktywowany program działa na zawsze, także bez internetu.
 **Aktualizacje:** program sam sprawdza nowe wersje (przy starcie, co kilka godzin i gdy wróci internet) i proponuje **Pobierz i zainstaluj** — aktualizacja instaluje się sama i uruchamia program ponownie; projekty i ustawienia zostają.
 **Odinstalowanie:** *Ustawienia → Aplikacje → Zainstalowane aplikacje → WinSwift Studio → Odinstaluj* (Twoje projekty nie są usuwane).
 **Wersja przenośna:** w *Releases* jest też `WinSwift-Studio-…-Windows-x64.zip` — rozpakuj i uruchom `WinSwift Studio.exe` albo `Zainstaluj.bat` (instrukcja w `INSTRUKCJA.txt`, odinstalowanie przez `Odinstaluj.bat`).
+
+## Instalacja na Ubuntu 24.04 LTS (x86_64)
+
+1. Pobierz pakiet **Linux (.deb)** przyciskiem u góry. W katalogu pobierania wykonaj `sudo apt install ./winswift-studio-linux_1.0.0_amd64.deb`.
+2. Zainstaluj [Swift dla Linuksa](https://www.swift.org/install/linux/). Wydanie 1.0.0 sprawdzono ze Swift 6.2.3. IDE wykrywa narzędzia z PATH, instalacji Swiftly lub `/opt/swift/usr/bin`.
+3. Otwórz folder projektu albo plik `.xcodeproj`. Monaco pokazuje błędy z SourceKit-LSP w trakcie edycji. Uruchom podgląd `#Preview`, aby przetestować działanie widoku, a następnie kliknij **Stop**.
+
+Aktualizacje Ubuntu pochodzą z osobnego kanału `linux-amd64`. IDE pobiera pakiet i sprawdza jego sumę SHA-256. Instalację wykonuje menedżer pakietów Ubuntu. Program odinstalujesz poleceniem `sudo apt remove winswift-studio-linux`.
+
+## Aktywacja gotowych wydań
+
+Gotowe pakiety dla Windows i Ubuntu wymagają klucza licencji lub tokenu 15-minutowej próby z [profilu w sklepie](https://xdecode.cyberscope.pl/). Licencja WS1 jest przypisana do jednego urządzenia naraz. Przed przeniesieniem jej na inny komputer lub system użyj **Ustawienia → Licencja → Dezaktywuj**.
 
 ## Co potrafi
 
 | | |
 |---|---|
-| <img src="docs/screenshots/simulator.png" width="260" alt="Symulator iPhone'a"> | **Symulator iPhone'a** — 6 modeli (iPhone 16 Pro, 16 Pro Max, 16, 16 Plus, 16e, SE), jasny/ciemny wygląd, języki, lokalizacja GPS, uprawnienia, Shake, zrzuty ekranu.<br><br>**Własna implementacja SwiftUI dla Windows** — `NavigationStack`, `List`, `Form`, `TabView`, `@State`, `@Observable`, `@AppStorage`, alerty, arkusze, gesty, `Localizable` / String Catalog, Asset Catalog i wiele więcej. |
+| <img src="docs/screenshots/simulator.png" width="260" alt="Symulator iPhone'a"> | **Symulator iPhone'a** — 6 modeli (iPhone 16 Pro, 16 Pro Max, 16, 16 Plus, 16e, SE), jasny/ciemny wygląd, języki, lokalizacja GPS, uprawnienia, Shake, zrzuty ekranu.<br><br>**Własna implementacja SwiftUI** — `NavigationStack`, `List`, `Form`, `TabView`, `@State`, `@Observable`, `@AppStorage`, alerty, arkusze, gesty, `Localizable` / String Catalog, Asset Catalog i wiele więcej. |
 | **Debugger LLDB** — breakpointy na marginesie, *Continue / Step Over / Into / Out* (F6/F7/F8), zmienne, stos wywołań, konsola `(lldb)` z `po` i `p`, podgląd wartości po najechaniu. | <img src="docs/screenshots/debugger.png" width="480" alt="Debugger"> |
 | <img src="docs/screenshots/library.png" width="480" alt="Library"> | **Jak w Xcode** — Canvas z `#Preview`, podpowiedzi i błędy na żywo (SourceKit-LSP), Quick Help, Rename, Code Actions, Open Quickly, Find &amp; Replace w projekcie, Library (Views, Modifiers, Snippets, SF Symbols, Colors, Images), Edit Scheme, nawigatory, motyw jasny i ciemny, własne skróty klawiszowe. |
 
-### Nowości w 1.6.4 — biblioteki zewnętrzne (Swift Package Manager)
+### Windows 1.6.4 — biblioteki zewnętrzne (Swift Package Manager)
 
 - **File ▸ Add Package Dependencies…** jak w Xcode: wpisz adres repozytorium (albo wybierz z sugerowanych), wybierz regułę wersji (*Up to Next Major*, *Exact*, *Branch*…) i produkty. WinSwift sam sprawdza dostępne wersje i produkty pakietu.
 - Pakiety zapisują się w **`project.pbxproj` dokładnie tak jak w Xcode** — kolega z Makiem otwiera ten sam projekt z gita i Xcode pobiera te same biblioteki.
@@ -82,13 +93,13 @@ Build iPhone apps in Swift &amp; SwiftUI on Windows or Linux with an iPhone simu
 
 Działają też **programy konsolowe** i **Swift Package** (`swift build`).
 
-## Ograniczenia — uczciwie
+## Zakres obsługi
 
-- To nie jest prawdziwy iOS: kod Swift kompiluje prawdziwy kompilator Swift, a aplikacja działa na Windows z naszą implementacją SwiftUI (najczęściej używana część API). Pliku `.ipa` i publikacji w App Store nie zrobisz — do tego potrzebny jest Mac z Xcode.
-- UIKit i Storyboard nie są obsługiwane (tylko SwiftUI).
-- **Windows 7 i 8 nie są obsługiwane** — kompilator Swift dla Windows i Electron wymagają Windows 10 lub 11 (64-bit).
+- Swift kompiluje program dla Windows lub Linux. Symulator wyświetla widoki obsługiwane przez runtime WinSwift. Do kompilacji dla fizycznego iPhone’a, utworzenia pliku `.ipa` i publikacji w App Store potrzebujesz macOS i Xcode.
+- Projekty korzystające ze Storyboard lub pełnego UIKit wymagają Xcode. WinSwift udostępnia wybrane zgodne typy i moduły dla projektów SwiftUI.
+- W Ubuntu 1.0.0 przetestowano interaktywny podgląd SwiftUI i breakpoint LLDB. Znane ograniczenie dotyczy SwiftData: filtr `@Query` z `#Predicate` może zakończyć proces podglądu.
 
-## Ze źródeł (dla programistów)
+## Budowanie wersji Windows ze źródeł
 
 ```bat
 git clone https://github.com/CpMiko2005pl/winswift-studio.git
@@ -115,7 +126,6 @@ Projekt nie jest powiązany z Apple Inc. ani przez nią wspierany. Xcode, Swift,
 
 ### English
 
-**WinSwift Studio** lets you write iPhone apps in **Swift and SwiftUI on Windows 10/11**: an Xcode-style IDE with an **iPhone simulator**, **live SwiftUI previews (Canvas)**, an **LLDB debugger** and **SourceKit code completion**. Download `WinSwift-Studio-Setup.exe` from *Releases* and install it (no admin needed); on first launch click **Install Swift…** to get the Swift toolchain and Visual Studio Build Tools via winget, then *Create New Project → iOS → App* and press Ctrl+R. The app checks GitHub for updates; uninstall from *Settings → Apps*.
-Apps run on Windows through an open reimplementation of the SwiftUI API; building `.ipa` files or publishing to the App Store still needs a Mac with Xcode. Not affiliated with Apple Inc.
+**WinSwift Studio** runs on Windows 10/11 x64 and Ubuntu 24.04 LTS x86_64. Open an Xcode project, edit Swift in Monaco with SourceKit-LSP diagnostics, and run SwiftUI previews in the built-in simulator. The download buttons above link directly to the Windows installer and the Ubuntu package.
 
-<sub>Keywords: swift on windows, swiftui on windows, xcode for windows alternative, ios development on windows, iphone app development windows, ios simulator for windows, learn swift windows, programowanie iOS na Windows, aplikacje na iPhone'a na Windows, Swift na Windows</sub>
+On Windows, run the installer and choose **Install Swift…** to install Swift and Visual Studio Build Tools. On Ubuntu, install the downloaded package with APT and install the Linux Swift toolchain separately. Packaged releases require a license key or a 15-minute trial token. Building for an iPhone or submitting to the App Store requires Xcode on macOS.

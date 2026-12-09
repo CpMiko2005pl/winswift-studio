@@ -34,12 +34,15 @@ jobs:
       - name: Unit tests
         run: node --test tests/xcodeproj.test.js tests/rewrite.test.js tests/issues.test.js tests/source-control.test.js
       - name: SwiftUI runtime and nine sample apps
+        if: ${{ !cancelled() }}
         run: node tests/runtime.test.js
         env: { WINSWIFT_TEST_DIR: '${{ runner.temp }}/rt' }
       - name: SourceKit-LSP
+        if: ${{ !cancelled() }}
         run: node tests/sourcekit.test.js
         env: { WINSWIFT_TEST_DIR: '${{ runner.temp }}/sk' }
       - name: IDE end to end (Monaco, SourceKit, build, simulator, Stop)
+        if: ${{ !cancelled() }}
         run: bash tests/mac-ui.sh
         env: { WINSWIFT_TEST_DIR: '${{ runner.temp }}/ui', SHOTS: '${{ runner.temp }}/shots' }
       - uses: actions/upload-artifact@v4
@@ -83,8 +86,11 @@ jobs:
         run: |
           app="dist-mac/mac-arm64/WinSwift Studio.app"
           codesign --verify --deep --strict --verbose=2 "$app"
-          SWIFTCODE_SHOT="$RUNNER_TEMP/packaged-app.png" SWIFTCODE_SHOT_QUIT=1 SWIFTCODE_SHOT_DELAY=9000 \
-            perl -e 'alarm shift; exec @ARGV' 120 "$app/Contents/MacOS/WinSwift Studio" || true
+          set +e
+          ELECTRON_ENABLE_LOGGING=1 SWIFTCODE_SHOT="$RUNNER_TEMP/packaged-app.png" SWIFTCODE_SHOT_QUIT=1 SWIFTCODE_SHOT_DELAY=9000 \
+            perl -e 'alarm shift; exec @ARGV' 120 "$app/Contents/MacOS/WinSwift Studio" 2>&1 | tail -40
+          echo "exit=${PIPESTATUS[0]}"
+          set -e
           ls -la "$RUNNER_TEMP"/packaged-app.png
       - uses: actions/upload-artifact@v4
         with:

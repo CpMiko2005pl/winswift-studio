@@ -18,7 +18,10 @@ async function sourceControl(root, action, value) {
       const result = await git(root, ['status', '--porcelain=v1', '-z', '--no-renames', '--untracked-files=all', '--', '.']);
       // Porcelain paths are relative to the repository root even when the project is a subdirectory.
       const top = (await git(root, ['rev-parse', '--show-toplevel'])).trimEnd();
-      return result.split('\0').filter(Boolean).map(s => ({ status: s.slice(0, 2), file: path.relative(root, path.resolve(top, s.slice(3))) }));
+      // git prints the real path (macOS: /var → /private/var, symlinked folders), so compare against the real root
+      let real = root;
+      try { real = fs.realpathSync.native(root); } catch {}
+      return result.split('\0').filter(Boolean).map(s => ({ status: s.slice(0, 2), file: path.relative(real, path.resolve(top, s.slice(3))).normalize('NFC') }));
     }
     case 'diff': {
       const args = ['--no-ext-diff', '--no-color'];
